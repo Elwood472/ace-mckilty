@@ -9,6 +9,7 @@ import {
   canViewList,
   hidesPurchaseSpoilers,
   isListOwner,
+  normalizeListAccessRole,
 } from "@/lib/authz";
 import { categoryToc, listVisibleItems, listVisibleSources } from "@/lib/items";
 import { formatMd } from "@/lib/dates";
@@ -172,9 +173,11 @@ export default async function ListPage({ params, searchParams }: Props) {
           {list.anniversary ? ` · Anniversary ${formatMd(list.anniversary)}` : ""}
           {owner
             ? " · You own this list (purchase status is hidden from you)"
-            : canEdit
+            : canEdit && hidePurchases
               ? " · You help edit this list (purchase status is hidden from you)"
-              : ""}
+              : canEdit
+                ? " · You help edit this list and can shop it"
+                : ""}
         </p>
         {canEdit ? (
           <p style={{ marginTop: 10, marginBottom: 0 }}>
@@ -302,7 +305,8 @@ export default async function ListPage({ params, searchParams }: Props) {
                 <div style={{ padding: 10 }}>
                   <p style={{ margin: "0 0 8px", fontSize: 12, color: "#555" }}>
                     Shoppers see purchase status. Editors can add/edit/remove
-                    gifts but never see what was bought.
+                    gifts but never see what was bought. Editor + shopper does
+                    both, so they can see purchase status.
                   </p>
                   {viewers.length === 0 ? (
                     <p style={{ margin: 0, fontSize: 13, color: "#555" }}>
@@ -316,7 +320,11 @@ export default async function ListPage({ params, searchParams }: Props) {
                             <td>
                               <div>{v.display_name}</div>
                               <div style={{ fontSize: 11, color: "#666" }}>
-                                {v.role === "editor" ? "Editor" : "Shopper"}
+                                {v.role === "editor"
+                                  ? "Editor"
+                                  : v.role === "editor_shopper"
+                                    ? "Editor + shopper"
+                                    : "Shopper"}
                               </div>
                             </td>
                             <td style={{ whiteSpace: "nowrap" }}>
@@ -324,7 +332,7 @@ export default async function ListPage({ params, searchParams }: Props) {
                                 csrf={csrf}
                                 listId={listId}
                                 userId={v.id}
-                                role={v.role === "editor" ? "editor" : "viewer"}
+                                role={normalizeListAccessRole(v.role)}
                               />
                               {" · "}
                               <RevokeAccessForm

@@ -1,5 +1,6 @@
 import { sql } from "./db";
 import {
+  canEditListItems,
   getListOwnerIds,
   hidesPurchaseSpoilers,
 } from "./authz";
@@ -67,8 +68,9 @@ export async function listVisibleItems(
   viewerId: string,
   filters: ItemFilters = {},
 ): Promise<ItemView[]> {
-  // Owners and editors manage gifts without purchase spoilers.
+  // Owners and editor-only people manage gifts without purchase spoilers.
   const spoilerBlind = await hidesPurchaseSpoilers(listId, viewerId);
+  const canEdit = await canEditListItems(listId, viewerId);
   const ownerIds = await getListOwnerIds(listId);
 
   const params: unknown[] = [listId, viewerId];
@@ -80,14 +82,14 @@ export async function listVisibleItems(
       select 1 from wish_list_owners o where o.list_id = i.list_id and o.user_id = $2
     ) or exists (
       select 1 from list_access a
-      where a.list_id = i.list_id and a.user_id = $2 and a.role = 'editor'
+      where a.list_id = i.list_id and a.user_id = $2 and a.role in ('editor', 'editor_shopper')
     ) or exists (
       select 1 from item_viewers v where v.item_id = i.id and v.user_id = $2
     ))`,
   );
 
-  // Show-to-others starting date: shoppers only see items that are due
-  if (!spoilerBlind) {
+  // Show-to-others starting date: pure shoppers only see items that are due
+  if (!canEdit) {
     where.push(`(i.display_date is null or i.display_date <= current_date)`);
   }
 
@@ -160,7 +162,7 @@ export async function listVisibleItems(
     };
 
     // Owners/editors see who can view restricted items (not buyers)
-    if (spoilerBlind && row.restricted) {
+    if (canEdit && row.restricted) {
       const viewers = await sql<{ display_name: string }>(
         `select u.display_name from item_viewers v
          join users u on u.id = v.user_id

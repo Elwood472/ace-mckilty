@@ -37,7 +37,8 @@ export default async function RemovedPage() {
          )
          or exists (
            select 1 from list_access a
-           where a.list_id = l.id and a.user_id = $1 and a.role = 'editor'
+           where a.list_id = l.id and a.user_id = $1
+             and a.role in ('editor', 'editor_shopper')
          )
        )
      order by i.category, i.deleted_at desc`,

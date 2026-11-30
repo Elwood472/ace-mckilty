@@ -12,8 +12,10 @@ export type BuyForPerson = {
   last_removed: string | null;
   next_birthday: string | null;
   days_until_birthday: number | null;
-  /** Editors still appear here but stay spoiler-blind on that list. */
+  /** Editor-only access: appears here but stays spoiler-blind on that list. */
   is_editor: boolean;
+  /** Editor-shopper access: shops the list and can also edit it. */
+  is_editor_shopper: boolean;
 };
 
 /** People whose personal lists you can open (shopper or editor access). */
@@ -71,6 +73,7 @@ export async function listPeopleToBuyFor(
     enriched.push({
       ...person,
       is_editor: access_role === "editor",
+      is_editor_shopper: access_role === "editor_shopper",
       last_added: activity[0]?.last_added ?? null,
       last_modified: activity[0]?.last_modified ?? null,
       last_removed: activity[0]?.last_removed ?? null,
@@ -93,23 +96,25 @@ export type EditableList = {
   list_id: string;
   list_title: string;
   owner_names: string;
+  access_role: string;
 };
 
-/** Lists where you are an editor (manage gifts; purchase status stays hidden). */
+/** Lists where you can manage gifts (editor-only people never see purchase status). */
 export async function listListsYouEdit(
   userId: string,
 ): Promise<EditableList[]> {
   return sql<EditableList>(
     `select l.id as list_id,
             l.title as list_title,
-            string_agg(u.display_name, ', ' order by u.display_name) as owner_names
+            string_agg(u.display_name, ', ' order by u.display_name) as owner_names,
+            a.role as access_role
      from list_access a
      join wish_lists l on l.id = a.list_id
      join wish_list_owners o on o.list_id = l.id
      join users u on u.id = o.user_id
      where a.user_id = $1
-       and a.role = 'editor'
-     group by l.id, l.title
+       and a.role in ('editor', 'editor_shopper')
+     group by l.id, l.title, a.role
      order by lower(l.title)`,
     [userId],
   );

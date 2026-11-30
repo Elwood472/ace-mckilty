@@ -140,7 +140,7 @@ export default async function DashboardPage() {
                     <Link href={`/lists/${p.personal_list_id}`}>
                       {p.display_name}
                     </Link>
-                    {p.is_editor ? (
+                    {p.is_editor || p.is_editor_shopper ? (
                       <span style={{ fontSize: 11, color: "#555" }}>
                         {" "}
                         (you help edit)
@@ -192,14 +192,20 @@ export default async function DashboardPage() {
             >
               Lists you help edit{" "}
               <span style={{ fontWeight: 400, fontSize: 13, color: "#444" }}>
-                add/change gifts — purchase status stays hidden.
+                add/change gifts.
               </span>
             </h2>
             <ul style={{ margin: "6px 0 0 1.25rem", padding: 0, fontSize: 13 }}>
               {editing.map((l) => (
                 <li key={l.list_id} style={{ margin: "2px 0" }}>
                   <Link href={`/lists/${l.list_id}`}>{l.list_title}</Link>
-                  <span style={{ color: "#555" }}> — {l.owner_names}</span>
+                  <span style={{ color: "#555" }}>
+                    {" "}
+                    — {l.owner_names}
+                    {l.access_role === "editor"
+                      ? " (purchase status hidden)"
+                      : ""}
+                  </span>
                 </li>
               ))}
             </ul>

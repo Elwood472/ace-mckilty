@@ -1,6 +1,11 @@
 import { sql } from "./db";
 
-export type ListAccessRole = "viewer" | "editor";
+export type ListAccessRole = "viewer" | "editor" | "editor_shopper";
+
+export function normalizeListAccessRole(raw: string | null | undefined): ListAccessRole {
+  if (raw === "editor" || raw === "editor_shopper") return raw;
+  return "viewer";
+}
 
 export async function isListOwner(
   listId: string,
@@ -40,7 +45,7 @@ export async function getGrantedListRole(
     [listId, userId],
   );
   if (!rows.length) return null;
-  return rows[0].role === "editor" ? "editor" : "viewer";
+  return normalizeListAccessRole(rows[0].role);
 }
 
 /** Owner or granted viewer/editor. */
@@ -61,13 +66,14 @@ export async function requireListViewer(
   }
 }
 
-/** Owner or list_access.role = editor — can add/edit/remove gifts. */
+/** Owner or an editor role (editor, editor_shopper) — can add/edit/remove gifts. */
 export async function canEditListItems(
   listId: string,
   userId: string,
 ): Promise<boolean> {
   if (await isListOwner(listId, userId)) return true;
-  return (await getGrantedListRole(listId, userId)) === "editor";
+  const role = await getGrantedListRole(listId, userId);
+  return role === "editor" || role === "editor_shopper";
 }
 
 export async function requireCanEditListItems(
@@ -80,14 +86,16 @@ export async function requireCanEditListItems(
 }
 
 /**
- * Owner or editor — must not see purchase / taken state on this list.
- * (Editors help manage gifts without learning who bought what.)
+ * Owner or editor-only — must not see purchase / taken state on this list.
+ * (Editors help manage gifts without learning who bought what.) An
+ * editor_shopper also shops this list, so purchase state is visible to them.
  */
 export async function hidesPurchaseSpoilers(
   listId: string,
   userId: string,
 ): Promise<boolean> {
-  return canEditListItems(listId, userId);
+  if (await isListOwner(listId, userId)) return true;
+  return (await getGrantedListRole(listId, userId)) === "editor";
 }
 
 export async function grantListAccess(
@@ -96,7 +104,7 @@ export async function grantListAccess(
   grantedBy: string | null,
   role: ListAccessRole = "viewer",
 ): Promise<void> {
-  const safeRole: ListAccessRole = role === "editor" ? "editor" : "viewer";
+  const safeRole = normalizeListAccessRole(role);
   await sql(
     `insert into list_access (list_id, user_id, granted_by, role)
      values ($1, $2, $3, $4)
@@ -110,7 +118,7 @@ export async function setListAccessRole(
   userId: string,
   role: ListAccessRole,
 ): Promise<boolean> {
-  const safeRole: ListAccessRole = role === "editor" ? "editor" : "viewer";
+  const safeRole = normalizeListAccessRole(role);
   const rows = await sql(
     `update list_access set role = $3
      where list_id = $1 and user_id = $2

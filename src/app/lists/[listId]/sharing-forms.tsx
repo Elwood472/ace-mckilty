@@ -121,31 +121,28 @@ export function SetAccessRoleForm({
   csrf: string;
   listId: string;
   userId: string;
-  role: "viewer" | "editor";
+  role: "viewer" | "editor" | "editor_shopper";
 }) {
   const [state, action, pending] = useActionState(updateListAccessRole, initial);
-  const nextRole = role === "editor" ? "viewer" : "editor";
-  const label =
-    role === "editor" ? "Make shopper" : "Allow edit gifts";
   return (
     <form action={action} style={{ display: "inline" }}>
       <CsrfField token={csrf} />
       <input type="hidden" name="listId" value={listId} />
       <input type="hidden" name="userId" value={userId} />
-      <input type="hidden" name="role" value={nextRole} />
-      <button
-        type="submit"
+      <select
+        name="role"
+        defaultValue={role}
+        disabled={pending}
         className="text-xs font-semibold"
         style={{ color: "var(--navy)" }}
-        disabled={pending}
-        title={
-          nextRole === "editor"
-            ? "They can add/edit/remove gifts; purchase status stays hidden from them"
-            : "They can shop again and will see purchase status; they can no longer edit gifts"
-        }
+        aria-label="Access level"
+        title="Shopper: shops and sees purchase status. Editor: edits gifts, purchase status hidden. Editor + shopper: edits and shops, sees purchase status."
+        onChange={(e) => e.currentTarget.form?.requestSubmit()}
       >
-        {pending ? "…" : label}
-      </button>
+        <option value="viewer">Shopper</option>
+        <option value="editor">Editor (no purchase status)</option>
+        <option value="editor_shopper">Editor + shopper</option>
+      </select>
       <Flash error={state.error} ok={state.ok} />
     </form>
   );

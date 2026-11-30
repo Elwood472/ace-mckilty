@@ -10,6 +10,7 @@ import {
   grantListAccess,
   requireListOwner,
   canViewList,
+  normalizeListAccessRole,
   setListAccessRole,
   type ListAccessRole,
 } from "@/lib/authz";
@@ -594,8 +595,9 @@ export async function revokeListAccess(
 }
 
 /**
- * Owner sets whether someone shops (viewer) or helps manage gifts (editor).
- * Editors can add/edit/remove gifts but never see purchase spoilers on this list.
+ * Owner sets whether someone shops (viewer), helps manage gifts (editor), or
+ * does both (editor_shopper). Editor-only people never see purchase spoilers on
+ * this list; editor_shopper people shop it like a shopper and can also edit.
  */
 export async function updateListAccessRole(
   _prev: ActionState,
@@ -607,8 +609,7 @@ export async function updateListAccessRole(
     const listId = s(formData, "listId");
     const memberId = s(formData, "userId");
     const roleRaw = s(formData, "role");
-    const role: ListAccessRole =
-      roleRaw === "editor" ? "editor" : "viewer";
+    const role: ListAccessRole = normalizeListAccessRole(roleRaw);
     await requireListOwner(listId, user.id);
     if (!memberId) return { error: "Pick a person." };
     const ok = await setListAccessRole(listId, memberId, role);
@@ -619,7 +620,9 @@ export async function updateListAccessRole(
       ok:
         role === "editor"
           ? "They can now edit gifts on this list (purchase status stays hidden from them)."
-          : "They can shop this list again (they can no longer edit gifts).",
+          : role === "editor_shopper"
+            ? "They can now edit gifts and shop this list (they can see purchase status)."
+            : "They can shop this list (they can no longer edit gifts).",
     };
   } catch {
     return { error: "Could not update access." };

@@ -407,6 +407,7 @@ function ItemRow({
       <td className="px-4 py-3 text-muted">{item.display_date ?? "—"}</td>
       <td className="px-4 py-3 text-muted tabular-nums">{item.added_date || "—"}</td>
       <td className="px-4 py-3">
+        <div className="space-y-2">
         {canEdit ? (
           <div className="space-y-1">
             <div>
@@ -430,7 +431,9 @@ function ItemRow({
               <Flash error={deleteState.error} />
             </form>
           </div>
-        ) : item.is_taken && !item.i_bought ? (
+        ) : null}
+        {!hidePurchases ? (
+        item.is_taken && !item.i_bought ? (
           <span className="taken-text">Purchased</span>
         ) : item.i_bought ? (
           <form action={unpurchaseAction} className="space-y-1">
@@ -471,7 +474,8 @@ function ItemRow({
             </button>
             <Flash error={purchaseState.error} ok={purchaseState.ok} />
           </form>
-        )}
+        ) ) : null}
+        </div>
       </td>
     </tr>
   );
