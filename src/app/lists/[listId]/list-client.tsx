@@ -21,6 +21,7 @@ import type { Item } from "@/lib/types";
 import { CsrfField } from "@/components/csrf-field";
 import { Flash } from "@/components/flash";
 import type { ItemView, SortDir, SortKey } from "@/lib/types";
+import { NEW_GIFT_DAYS } from "@/lib/new-gift";
 import { safeExternalHref } from "@/lib/url-safety";
 
 const initial: ActionState = {};
@@ -89,6 +90,7 @@ export function ListFilters({
   category,
   source,
   sources,
+  onlyNew,
 }: {
   
   listId: string;
@@ -100,6 +102,7 @@ export function ListFilters({
   category: string | null;
   source: string;
   sources: string[];
+  onlyNew: boolean;
 }) {
   return (
     <form
@@ -179,7 +182,22 @@ export function ListFilters({
           <option value="desc">Descending</option>
         </select>
       </div>
-      <div className="flex items-end sm:col-span-2 lg:col-span-6">
+      <div className="flex flex-wrap items-end gap-3 sm:col-span-2 lg:col-span-6">
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          <input
+            type="checkbox"
+            name="new"
+            value="1"
+            defaultChecked={onlyNew}
+            onChange={(e) => e.currentTarget.form?.requestSubmit()}
+          />
+          <span>
+            Show only new{" "}
+            <span style={{ fontWeight: 400, color: "#555" }}>
+              (added in the last {NEW_GIFT_DAYS} days)
+            </span>
+          </span>
+        </label>
         <button type="submit" className="btn ml-auto py-2 text-sm">
           Apply filters
         </button>
