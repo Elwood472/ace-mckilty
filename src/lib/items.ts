@@ -22,6 +22,7 @@ type RawItem = {
   created_at: string;
   updated_at: string;
   purchased_qty: number;
+  added_date: string;
 };
 
 export type ItemFilters = {
@@ -117,6 +118,7 @@ export async function listVisibleItems(
             i.category, i.source, i.quantity, i.image_url,
             i.display_date::text as display_date, i.restricted, i.created_by,
             i.created_at::text as created_at, i.updated_at::text as updated_at,
+            to_char(i.created_at at time zone 'America/New_York', 'YYYY-MM-DD') as added_date,
             coalesce((select sum(p.quantity) from purchases p where p.item_id = i.id), 0)::int as purchased_qty
      from items i
      where ${where.join(" and ")}

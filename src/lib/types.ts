@@ -40,6 +40,8 @@ export type ItemView = Item & {
   is_taken: boolean;
   i_bought: boolean;
   viewer_names?: string[];
+  /** Calendar date the gift was added (America/New_York), YYYY-MM-DD. */
+  added_date: string;
 };
 
 export type SortKey = "title" | "price" | "category" | "display_date";

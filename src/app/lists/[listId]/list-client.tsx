@@ -257,15 +257,6 @@ export function ItemTable({
               <SortHeader label="Item" col="title" sort={sort} dir={dir} listId={listId} />
             </th>
             <th>
-              <SortHeader
-                label="Category"
-                col="category"
-                sort={sort}
-                dir={dir}
-                listId={listId}
-              />
-            </th>
-            <th>
               <SortHeader label="Price" col="price" sort={sort} dir={dir} listId={listId} />
             </th>
             <th>Store</th>
@@ -279,6 +270,7 @@ export function ItemTable({
                 listId={listId}
               />
             </th>
+            <th>Added</th>
             <th>Action</th>
           </tr>
         </thead>
@@ -386,13 +378,13 @@ function ItemRow({
           </div>
         </div>
       </td>
-      <td className="px-4 py-3 text-muted">{item.category || "—"}</td>
       <td className="px-4 py-3 text-right tabular-nums">
         {item.price != null ? `$${Number(item.price).toFixed(2)}` : "—"}
       </td>
       <td className="px-4 py-3 text-muted">{item.source || "—"}</td>
       <td className="px-4 py-3">{qtyLabel}</td>
       <td className="px-4 py-3 text-muted">{item.display_date ?? "—"}</td>
+      <td className="px-4 py-3 text-muted tabular-nums">{item.added_date || "—"}</td>
       <td className="px-4 py-3">
         {canEdit ? (
           <div className="space-y-1">
