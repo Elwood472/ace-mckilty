@@ -141,6 +141,7 @@ export default async function ListPage({ params, searchParams }: Props) {
   const minPrice = one(sp.minPrice) ? Number(one(sp.minPrice)) : null;
   const maxPrice = one(sp.maxPrice) ? Number(one(sp.maxPrice)) : null;
   const source = one(sp.source);
+  const onlyNew = one(sp.new) === "1";
 
   const items = await listVisibleItems(listId, user.id, {
     sort,
@@ -150,6 +151,7 @@ export default async function ListPage({ params, searchParams }: Props) {
     minPrice,
     maxPrice,
     source: source || null,
+    onlyNew,
   });
   const toc = await categoryToc(listId, user.id);
   const sources = await listVisibleSources(listId, user.id);
@@ -234,6 +236,7 @@ export default async function ListPage({ params, searchParams }: Props) {
                   category={category}
                   source={source}
                   sources={sources}
+                  onlyNew={onlyNew}
                 />
               </div>
             </div>

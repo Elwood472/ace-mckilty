@@ -42,7 +42,7 @@ export type ItemView = Item & {
   viewer_names?: string[];
   /** Calendar date the gift was added (America/New_York), YYYY-MM-DD. */
   added_date: string;
-  /** Added within the last 7 days (server clock). */
+  /** Added within the last NEW_GIFT_DAYS days (server clock). */
   is_new: boolean;
 };
 
