@@ -3,6 +3,7 @@ import {
   getListOwnerIds,
   hidesPurchaseSpoilers,
 } from "./authz";
+import { IS_NEW_GIFT_SQL } from "./new-gift";
 import type { ItemView, SortDir, SortKey } from "./types";
 
 type RawItem = {
@@ -34,6 +35,7 @@ export type ItemFilters = {
   sort?: SortKey;
   dir?: SortDir;
   q?: string | null;
+  onlyNew?: boolean;
 };
 
 function sortClause(sort: SortKey = "category", dir: SortDir = "asc"): string {
@@ -89,6 +91,9 @@ export async function listVisibleItems(
     where.push(`(i.display_date is null or i.display_date <= current_date)`);
   }
 
+  if (filters.onlyNew) {
+    where.push(`(${IS_NEW_GIFT_SQL})`);
+  }
   if (filters.category != null) {
     params.push(filters.category);
     where.push(`i.category = $${params.length}`);
@@ -120,7 +125,7 @@ export async function listVisibleItems(
             i.display_date::text as display_date, i.restricted, i.created_by,
             i.created_at::text as created_at, i.updated_at::text as updated_at,
             to_char(i.created_at at time zone 'America/New_York', 'YYYY-MM-DD') as added_date,
-            (i.created_at > now() - interval '7 days') as is_new,
+            (${IS_NEW_GIFT_SQL}) as is_new,
             coalesce((select sum(p.quantity) from purchases p where p.item_id = i.id), 0)::int as purchased_qty
      from items i
      where ${where.join(" and ")}
