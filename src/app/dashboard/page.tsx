@@ -140,6 +140,12 @@ export default async function DashboardPage() {
                     <Link href={`/lists/${p.personal_list_id}`}>
                       {p.display_name}
                     </Link>
+                    {p.is_editor ? (
+                      <span style={{ fontSize: 11, color: "#555" }}>
+                        {" "}
+                        (you help edit)
+                      </span>
+                    ) : null}
                   </td>
                   <td>
                     <Link

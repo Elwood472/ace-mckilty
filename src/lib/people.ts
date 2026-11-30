@@ -12,9 +12,11 @@ export type BuyForPerson = {
   last_removed: string | null;
   next_birthday: string | null;
   days_until_birthday: number | null;
+  /** Editors still appear here but stay spoiler-blind on that list. */
+  is_editor: boolean;
 };
 
-/** People whose personal lists you can shop (viewer access, not editor). */
+/** People whose personal lists you can open (shopper or editor access). */
 export async function listPeopleToBuyFor(
   viewerId: string,
 ): Promise<BuyForPerson[]> {
@@ -24,18 +26,19 @@ export async function listPeopleToBuyFor(
     birthday: string | null;
     profile_modified_at: string | null;
     personal_list_id: string;
+    access_role: string;
   }>(
     `select u.id as user_id,
             u.display_name,
             u.birthday::text as birthday,
             u.profile_modified_at::text as profile_modified_at,
-            l.id as personal_list_id
+            l.id as personal_list_id,
+            a.role as access_role
      from list_access a
      join wish_lists l on l.id = a.list_id and l.list_type = 'personal'
      join wish_list_owners o on o.list_id = l.id
      join users u on u.id = o.user_id
      where a.user_id = $1
-       and a.role = 'viewer'
        and o.user_id <> $1`,
     [viewerId],
   );
@@ -64,8 +67,10 @@ export async function listPeopleToBuyFor(
       [r.personal_list_id],
     );
     const next = nextOccurrence(r.birthday);
+    const { access_role, ...person } = r;
     enriched.push({
-      ...r,
+      ...person,
+      is_editor: access_role === "editor",
       last_added: activity[0]?.last_added ?? null,
       last_modified: activity[0]?.last_modified ?? null,
       last_removed: activity[0]?.last_removed ?? null,

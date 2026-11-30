@@ -38,7 +38,7 @@ const FAQS: { id: string; q: string; a: ReactNode }[] = [
         <b>Who can view</b> choose <b>Allow edit gifts</b>. They can
         add/edit/remove gifts, but purchase status stays hidden from them — they
         won&apos;t see what was bought on your list, and they still can&apos;t
-        see what you bought for other people. Switch them back to shopper anytime
+        see what you bought for other people. The list stays on their Home page under People you can buy for. Switch them back to shopper anytime
         with <b>Make shopper</b>.
       </>
     ),
