@@ -121,7 +121,7 @@ export function SetAccessRoleForm({
   csrf: string;
   listId: string;
   userId: string;
-  role: "viewer" | "editor" | "editor_shopper";
+  role: "viewer" | "editor_shopper";
 }) {
   const [state, action, pending] = useActionState(updateListAccessRole, initial);
   return (
@@ -136,12 +136,11 @@ export function SetAccessRoleForm({
         className="text-xs font-semibold"
         style={{ color: "var(--navy)" }}
         aria-label="Access level"
-        title="Shopper: shops and sees purchase status. Editor: edits gifts, purchase status hidden. Editor + shopper: edits and shops, sees purchase status."
+        title="Shopper: can shop this list. Shopper/Editor: can shop it and also add, change and remove gifts."
         onChange={(e) => e.currentTarget.form?.requestSubmit()}
       >
         <option value="viewer">Shopper</option>
-        <option value="editor">Editor (no purchase status)</option>
-        <option value="editor_shopper">Editor + shopper</option>
+        <option value="editor_shopper">Shopper/Editor</option>
       </select>
       <Flash error={state.error} ok={state.ok} />
     </form>

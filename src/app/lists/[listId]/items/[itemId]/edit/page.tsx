@@ -58,7 +58,7 @@ export default async function EditGiftPage({ params }: Props) {
         <p>
           <Link href="/dashboard">← Home</Link>
           {" · "}
-          <Link href={`/lists/${listId}`}>My gifts</Link>
+          <Link href={`/lists/${listId}?mode=edit`}>My gifts</Link>
         </p>
         <h1 className="brand-title" style={{ fontSize: 22, marginTop: 8 }}>
           Edit gift

@@ -61,7 +61,10 @@ export default async function ListPage({ params, searchParams }: Props) {
   );
 
   const owner = await isListOwner(listId, user.id);
-  const canEdit = await canEditListItems(listId, user.id);
+  const canEditRole = await canEditListItems(listId, user.id);
+  const editMode = owner || (canEditRole && one(sp.mode) === "edit");
+  const canEdit = editMode;
+  const modeQuery = editMode && !owner ? "mode=edit" : "";
   const hidePurchases = await hidesPurchaseSpoilers(listId, user.id);
   const csrf = await ensureCsrfToken();
 
@@ -173,12 +176,23 @@ export default async function ListPage({ params, searchParams }: Props) {
           {list.anniversary ? ` · Anniversary ${formatMd(list.anniversary)}` : ""}
           {owner
             ? " · You own this list (purchase status is hidden from you)"
-            : canEdit && hidePurchases
-              ? " · You help edit this list (purchase status is hidden from you)"
-              : canEdit
-                ? " · You help edit this list and can shop it"
-                : ""}
+            : ""}
         </p>
+        {!owner && canEditRole ? (
+          <p style={{ marginTop: 6, marginBottom: 0 }}>
+            {editMode ? (
+              <>
+                <b>Shopper/Editor mode</b> ·{" "}
+                <Link href={`/lists/${listId}`}>Switch to shopper view</Link>
+              </>
+            ) : (
+              <>
+                <b>Shopper view</b> ·{" "}
+                <Link href={`/lists/${listId}?mode=edit`}>Edit this list</Link>
+              </>
+            )}
+          </p>
+        ) : null}
         {canEdit ? (
           <p style={{ marginTop: 10, marginBottom: 0 }}>
             <Link
@@ -201,7 +215,7 @@ export default async function ListPage({ params, searchParams }: Props) {
               <div style={{ padding: 8 }}>
                 <ul style={{ margin: 0, paddingLeft: 16 }}>
                   <li>
-                    <Link href={`/lists/${listId}`}>
+                    <Link href={`/lists/${listId}${modeQuery ? `?${modeQuery}` : ""}`}>
                       {!category ? <b>All</b> : "All"} (
                       {toc.reduce((n, c) => n + c.count, 0)})
                     </Link>
@@ -215,7 +229,7 @@ export default async function ListPage({ params, searchParams }: Props) {
                     return (
                       <li key={c.category}>
                         <Link
-                          href={`/lists/${listId}?category=${encodeURIComponent(catValue)}`}
+                          href={`/lists/${listId}?category=${encodeURIComponent(catValue)}${modeQuery ? `&${modeQuery}` : ""}`}
                         >
                           {active ? <b>{c.category}</b> : c.category} ({c.count})
                         </Link>
@@ -240,6 +254,7 @@ export default async function ListPage({ params, searchParams }: Props) {
                   source={source}
                   sources={sources}
                   onlyNew={onlyNew}
+                  editMode={editMode && !owner}
                 />
               </div>
             </div>
@@ -249,6 +264,7 @@ export default async function ListPage({ params, searchParams }: Props) {
               <ItemTable
                 items={items}
                 canEdit={canEdit}
+                editMode={editMode && !owner}
                 hidePurchases={hidePurchases}
                 csrf={csrf}
                 listId={listId}
@@ -304,9 +320,9 @@ export default async function ListPage({ params, searchParams }: Props) {
                 <div className="panel-head">Who can view</div>
                 <div style={{ padding: 10 }}>
                   <p style={{ margin: "0 0 8px", fontSize: 12, color: "#555" }}>
-                    Shoppers see purchase status. Editors can add/edit/remove
-                    gifts but never see what was bought. Editor + shopper does
-                    both, so they can see purchase status.
+                    Shopper can shop this list. Shopper/Editor can also
+                    add/edit/remove gifts (an Edit button shows on their Home
+                    page).
                   </p>
                   {viewers.length === 0 ? (
                     <p style={{ margin: 0, fontSize: 13, color: "#555" }}>
@@ -320,11 +336,7 @@ export default async function ListPage({ params, searchParams }: Props) {
                             <td>
                               <div>{v.display_name}</div>
                               <div style={{ fontSize: 11, color: "#666" }}>
-                                {v.role === "editor"
-                                  ? "Editor"
-                                  : v.role === "editor_shopper"
-                                    ? "Editor + shopper"
-                                    : "Shopper"}
+                                {v.role === "viewer" ? "Shopper" : "Shopper/Editor"}
                               </div>
                             </td>
                             <td style={{ whiteSpace: "nowrap" }}>

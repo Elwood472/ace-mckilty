@@ -6,7 +6,7 @@ import { sql } from "@/lib/db";
 import { requireAppUser } from "@/lib/session";
 import { activityClass, formatMd, formatMdY } from "@/lib/dates";
 import { listHomeUpdates } from "@/lib/home-updates";
-import { listListsYouEdit, listPeopleToBuyFor } from "@/lib/people";
+import { listPeopleToBuyFor } from "@/lib/people";
 import { ensurePersonalList } from "@/lib/lists";
 import { isProvisionedAdmin } from "@/lib/admin";
 import {
@@ -22,9 +22,8 @@ export default async function DashboardPage() {
   const myListId = await ensurePersonalList(user.id, user.display_name);
   const showAdmin = isProvisionedAdmin(user);
 
-  const [people, editing, updates] = await Promise.all([
+  const [people, updates] = await Promise.all([
     listPeopleToBuyFor(user.id),
-    listListsYouEdit(user.id),
     listHomeUpdates(user.id),
   ]);
 
@@ -137,15 +136,30 @@ export default async function DashboardPage() {
               {people.map((p) => (
                 <tr key={p.user_id}>
                   <td>
-                    <Link href={`/lists/${p.personal_list_id}`}>
-                      {p.display_name}
-                    </Link>
-                    {p.is_editor || p.is_editor_shopper ? (
-                      <span style={{ fontSize: 11, color: "#555" }}>
-                        {" "}
-                        (you help edit)
-                      </span>
-                    ) : null}
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: 16,
+                      }}
+                    >
+                      <Link href={`/lists/${p.personal_list_id}`}>
+                        {p.display_name}
+                      </Link>
+                      {p.can_edit ? (
+                        <Link
+                          href={`/lists/${p.personal_list_id}?mode=edit`}
+                          className="btn"
+                          style={{
+                            textDecoration: "none",
+                            padding: "0 8px",
+                            fontSize: 12,
+                          }}
+                        >
+                          Edit
+                        </Link>
+                      ) : null}
+                    </div>
                   </td>
                   <td>
                     <Link
@@ -179,38 +193,6 @@ export default async function DashboardPage() {
             </tbody>
           </table>
         )}
-
-        {editing.length > 0 ? (
-          <>
-            <h2
-              style={{
-                color: "var(--navy)",
-                marginTop: 28,
-                marginBottom: 4,
-                fontSize: 16,
-              }}
-            >
-              Lists you help edit{" "}
-              <span style={{ fontWeight: 400, fontSize: 13, color: "#444" }}>
-                add/change gifts.
-              </span>
-            </h2>
-            <ul style={{ margin: "6px 0 0 1.25rem", padding: 0, fontSize: 13 }}>
-              {editing.map((l) => (
-                <li key={l.list_id} style={{ margin: "2px 0" }}>
-                  <Link href={`/lists/${l.list_id}`}>{l.list_title}</Link>
-                  <span style={{ color: "#555" }}>
-                    {" "}
-                    — {l.owner_names}
-                    {l.access_role === "editor"
-                      ? " (purchase status hidden)"
-                      : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
 
         {incoming.length > 0 ? (
           <>

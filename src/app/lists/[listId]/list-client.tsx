@@ -91,6 +91,7 @@ export function ListFilters({
   source,
   sources,
   onlyNew,
+  editMode,
 }: {
   
   listId: string;
@@ -103,6 +104,7 @@ export function ListFilters({
   source: string;
   sources: string[];
   onlyNew: boolean;
+  editMode?: boolean;
 }) {
   return (
     <form
@@ -110,6 +112,7 @@ export function ListFilters({
       action={`/lists/${listId}`}
       className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6"
     >
+      {editMode ? <input type="hidden" name="mode" value="edit" /> : null}
       {category === null ? null : category === "" ? (
         <input type="hidden" name="category" value="__none__" />
       ) : (
@@ -211,18 +214,18 @@ function SortHeader({
   col,
   sort,
   dir,
-  
   listId,
+  editMode,
 }: {
   label: string;
   col: SortKey;
   sort: SortKey;
   dir: SortDir;
-  
   listId: string;
+  editMode?: boolean;
 }) {
   const nextDir = sort === col && dir === "asc" ? "desc" : "asc";
-  const href = `/lists/${listId}?sort=${col}&dir=${nextDir}`;
+  const href = `/lists/${listId}?sort=${col}&dir=${nextDir}${editMode ? "&mode=edit" : ""}`;
   return (
     <Link href={href} style={{ color: "#fff", fontWeight: 700 }}>
       {label}
@@ -234,6 +237,7 @@ function SortHeader({
 export function ItemTable({
   items,
   canEdit,
+  editMode,
   hidePurchases,
   csrf,
   listId,
@@ -241,9 +245,11 @@ export function ItemTable({
   dir,
 }: {
   items: ItemView[];
-  /** Owner or editor — show add/edit/remove. */
+  /** Owner or shopper/editor in edit mode — show add/edit/remove. */
   canEdit: boolean;
-  /** Owner or editor — never show purchase / taken UI. */
+  /** Shopper/editor in edit mode — keep mode when sorting. */
+  editMode?: boolean;
+  /** Owners — never show purchase / taken UI. */
   hidePurchases: boolean;
   csrf: string;
   listId: string;
@@ -272,10 +278,10 @@ export function ItemTable({
         <thead>
           <tr>
             <th>
-              <SortHeader label="Item" col="title" sort={sort} dir={dir} listId={listId} />
+              <SortHeader label="Item" col="title" sort={sort} dir={dir} listId={listId} editMode={editMode} />
             </th>
             <th>
-              <SortHeader label="Price" col="price" sort={sort} dir={dir} listId={listId} />
+              <SortHeader label="Price" col="price" sort={sort} dir={dir} listId={listId} editMode={editMode} />
             </th>
             <th>Store</th>
             <th>Qty</th>
@@ -286,6 +292,7 @@ export function ItemTable({
                 sort={sort}
                 dir={dir}
                 listId={listId}
+                editMode={editMode}
               />
             </th>
             <th>Added</th>
@@ -1034,7 +1041,7 @@ export function EditItemForm({
         <button type="submit" className="btn btn-primary" disabled={pending}>
           {pending ? "Saving…" : "Save changes"}
         </button>
-        <Link href={`/lists/${listId}`} className="btn" style={{ textDecoration: "none" }}>
+        <Link href={`/lists/${listId}?mode=edit`} className="btn" style={{ textDecoration: "none" }}>
           Cancel
         </Link>
       </div>

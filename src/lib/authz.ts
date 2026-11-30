@@ -1,9 +1,9 @@
 import { sql } from "./db";
 
-export type ListAccessRole = "viewer" | "editor" | "editor_shopper";
+export type ListAccessRole = "viewer" | "editor_shopper";
 
 export function normalizeListAccessRole(raw: string | null | undefined): ListAccessRole {
-  if (raw === "editor" || raw === "editor_shopper") return raw;
+  if (raw === "editor" || raw === "editor_shopper") return "editor_shopper";
   return "viewer";
 }
 
@@ -66,14 +66,13 @@ export async function requireListViewer(
   }
 }
 
-/** Owner or an editor role (editor, editor_shopper) — can add/edit/remove gifts. */
+/** Owner or a shopper/editor — can add/edit/remove gifts. */
 export async function canEditListItems(
   listId: string,
   userId: string,
 ): Promise<boolean> {
   if (await isListOwner(listId, userId)) return true;
-  const role = await getGrantedListRole(listId, userId);
-  return role === "editor" || role === "editor_shopper";
+  return (await getGrantedListRole(listId, userId)) === "editor_shopper";
 }
 
 export async function requireCanEditListItems(
@@ -86,16 +85,14 @@ export async function requireCanEditListItems(
 }
 
 /**
- * Owner or editor-only — must not see purchase / taken state on this list.
- * (Editors help manage gifts without learning who bought what.) An
- * editor_shopper also shops this list, so purchase state is visible to them.
+ * Owners must not see purchase / taken state on their own list. Shoppers and
+ * shopper/editors both shop it, so they can see purchase state.
  */
 export async function hidesPurchaseSpoilers(
   listId: string,
   userId: string,
 ): Promise<boolean> {
-  if (await isListOwner(listId, userId)) return true;
-  return (await getGrantedListRole(listId, userId)) === "editor";
+  return isListOwner(listId, userId);
 }
 
 export async function grantListAccess(

@@ -261,7 +261,7 @@ export async function updateItem(
   } catch {
     return { error: "Could not update item." };
   }
-  redirect(`/lists/${listId}`);
+  redirect(`/lists/${listId}?mode=edit`);
 }
 
 export async function deleteItem(

@@ -595,9 +595,8 @@ export async function revokeListAccess(
 }
 
 /**
- * Owner sets whether someone shops (viewer), helps manage gifts (editor), or
- * does both (editor_shopper). Editor-only people never see purchase spoilers on
- * this list; editor_shopper people shop it like a shopper and can also edit.
+ * Owner sets whether someone is a shopper (viewer) or a shopper/editor
+ * (editor_shopper: shops the list and can also add/edit/remove gifts).
  */
 export async function updateListAccessRole(
   _prev: ActionState,
@@ -618,11 +617,9 @@ export async function updateListAccessRole(
     revalidatePath("/dashboard");
     return {
       ok:
-        role === "editor"
-          ? "They can now edit gifts on this list (purchase status stays hidden from them)."
-          : role === "editor_shopper"
-            ? "They can now edit gifts and shop this list (they can see purchase status)."
-            : "They can shop this list (they can no longer edit gifts).",
+        role === "editor_shopper"
+          ? "They can now shop this list and edit its gifts."
+          : "They can shop this list (they can no longer edit gifts).",
     };
   } catch {
     return { error: "Could not update access." };

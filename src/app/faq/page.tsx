@@ -35,12 +35,11 @@ const FAQS: { id: string; q: string; a: ReactNode }[] = [
     a: (
       <>
         Yes. After they can view your list, open the list and under{" "}
-        <b>Who can view</b> pick an access level for them. <b>Editor</b> lets
-        them add/edit/remove gifts, but purchase status stays hidden from them,
-        so they won&apos;t see what was bought on your list. <b>Editor + shopper</b>{" "}
-        lets them edit and also shop the list, so they can see purchase status
-        and mark gifts bought. Choose <b>Shopper</b> to take editing away. The
-        list stays on their Home page under People you can buy for.
+        <b>Who can view</b> change their access from <b>Shopper</b> to{" "}
+        <b>Shopper/Editor</b>. They can still shop your list like anyone else,
+        and can also add/edit/remove gifts. On their Home page an <b>Edit</b>{" "}
+        button appears next to your name; clicking your name opens your list
+        as a shopper. Switch them back to <b>Shopper</b> anytime.
         </>
     ),
   },
