@@ -352,18 +352,21 @@ function ItemRow({
             <GiftThumb src={safeExternalHref(item.image_url)!} />
           ) : null}
           <div>
-            {safeExternalHref(item.url) ? (
-              <a
-                href={safeExternalHref(item.url)!}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-pine underline-offset-2 hover:underline"
-              >
-                {item.title}
-              </a>
-            ) : (
-              <p className="font-semibold text-ink">{item.title}</p>
-            )}
+            <p className="font-semibold text-ink">
+              {safeExternalHref(item.url) ? (
+                <a
+                  href={safeExternalHref(item.url)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-pine underline-offset-2 hover:underline"
+                >
+                  {item.title}
+                </a>
+              ) : (
+                item.title
+              )}
+              {item.is_new ? <span className="new-badge">New</span> : null}
+            </p>
             {item.notes ? (
               <p className="mt-1 text-muted">{item.notes}</p>
             ) : null}

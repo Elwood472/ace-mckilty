@@ -498,6 +498,21 @@ a.btn:hover {
   font-weight: 700;
 }
 
+.new-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
 .restricted-cue {
   background: var(--restricted-soft);
 }
