@@ -37,6 +37,8 @@ export type ItemFilters = {
   dir?: SortDir;
   q?: string | null;
   onlyNew?: boolean;
+  /** Editor view for someone with edit access: no purchase info, sees all items. */
+  asEditor?: boolean;
 };
 
 function sortClause(sort: SortKey = "category", dir: SortDir = "asc"): string {
@@ -68,9 +70,15 @@ export async function listVisibleItems(
   viewerId: string,
   filters: ItemFilters = {},
 ): Promise<ItemView[]> {
-  // Owners and editor-only people manage gifts without purchase spoilers.
-  const spoilerBlind = await hidesPurchaseSpoilers(listId, viewerId);
-  const canEdit = await canEditListItems(listId, viewerId);
+  // Owners and anyone in the editor view manage gifts without purchase
+  // spoilers (the owner may be sitting right next to them). Shoppers, including
+  // a shopper/editor in shopper view, get the normal shopper view.
+  const isOwner = await hidesPurchaseSpoilers(listId, viewerId);
+  const editView =
+    isOwner ||
+    (filters.asEditor === true && (await canEditListItems(listId, viewerId)));
+  const spoilerBlind = editView;
+  const canEdit = editView;
   const ownerIds = await getListOwnerIds(listId);
 
   const params: unknown[] = [listId, viewerId];
@@ -80,10 +88,14 @@ export async function listVisibleItems(
   where.push(
     `(i.restricted = false or exists (
       select 1 from wish_list_owners o where o.list_id = i.list_id and o.user_id = $2
-    ) or exists (
+    ) ${
+      editView
+        ? `or exists (
       select 1 from list_access a
       where a.list_id = i.list_id and a.user_id = $2 and a.role in ('editor', 'editor_shopper')
-    ) or exists (
+    )`
+        : ""
+    } or exists (
       select 1 from item_viewers v where v.item_id = i.id and v.user_id = $2
     ))`,
   );
@@ -184,8 +196,9 @@ export async function listVisibleItems(
 export async function categoryToc(
   listId: string,
   viewerId: string,
+  asEditor = false,
 ): Promise<{ category: string; count: number }[]> {
-  const items = await listVisibleItems(listId, viewerId);
+  const items = await listVisibleItems(listId, viewerId, { asEditor });
   const map = new Map<string, number>();
   for (const item of items) {
     const key = item.category.trim() || "Uncategorized";
@@ -200,8 +213,9 @@ export async function categoryToc(
 export async function listVisibleSources(
   listId: string,
   viewerId: string,
+  asEditor = false,
 ): Promise<string[]> {
-  const items = await listVisibleItems(listId, viewerId);
+  const items = await listVisibleItems(listId, viewerId, { asEditor });
   const sources = new Set<string>();
   for (const item of items) {
     const s = item.source?.trim();

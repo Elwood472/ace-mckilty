@@ -65,7 +65,8 @@ export default async function ListPage({ params, searchParams }: Props) {
   const editMode = owner || (canEditRole && one(sp.mode) === "edit");
   const canEdit = editMode;
   const modeQuery = editMode && !owner ? "mode=edit" : "";
-  const hidePurchases = await hidesPurchaseSpoilers(listId, user.id);
+  const hidePurchases =
+    (await hidesPurchaseSpoilers(listId, user.id)) || editMode;
   const csrf = await ensureCsrfToken();
 
   const viewers = owner
@@ -156,9 +157,10 @@ export default async function ListPage({ params, searchParams }: Props) {
     maxPrice,
     source: source || null,
     onlyNew,
+    asEditor: editMode,
   });
-  const toc = await categoryToc(listId, user.id);
-  const sources = await listVisibleSources(listId, user.id);
+  const toc = await categoryToc(listId, user.id, editMode);
+  const sources = await listVisibleSources(listId, user.id, editMode);
 
   return (
     <>
@@ -182,13 +184,13 @@ export default async function ListPage({ params, searchParams }: Props) {
           <p style={{ marginTop: 6, marginBottom: 0 }}>
             {editMode ? (
               <>
-                <b>Shopper/Editor mode</b> ·{" "}
+                <b>Editor view</b> (purchase status is hidden here) ·{" "}
                 <Link href={`/lists/${listId}`}>Switch to shopper view</Link>
               </>
             ) : (
               <>
                 <b>Shopper view</b> ·{" "}
-                <Link href={`/lists/${listId}?mode=edit`}>Edit this list</Link>
+                <Link href={`/lists/${listId}?mode=edit`}>Switch to editor view</Link>
               </>
             )}
           </p>
@@ -320,9 +322,9 @@ export default async function ListPage({ params, searchParams }: Props) {
                 <div className="panel-head">Who can view</div>
                 <div style={{ padding: 10 }}>
                   <p style={{ margin: "0 0 8px", fontSize: 12, color: "#555" }}>
-                    Shopper can shop this list. Shopper/Editor can also
-                    add/edit/remove gifts (an Edit button shows on their Home
-                    page).
+                    Shopper can shop this list. Shopper/Editor can also switch
+                    to an editor view to add/edit/remove gifts. The editor view
+                    never shows what was bought, so you can edit together.
                   </p>
                   {viewers.length === 0 ? (
                     <p style={{ margin: 0, fontSize: 13, color: "#555" }}>

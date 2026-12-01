@@ -8,7 +8,6 @@ import { assertCsrf } from "@/lib/csrf";
 import { requireUser } from "@/lib/session";
 import {
   filterListAccessViewerIds,
-  canEditListItems,
   hidesPurchaseSpoilers,
   requireCanEditListItems,
   requireListViewer,
@@ -433,16 +432,14 @@ export async function markPurchased(
       };
     }
 
-    // Same visibility rules as listVisibleItems. Editor-shoppers see everything
-    // on the list as editors do, so only pure shoppers are held to the gates.
-    const sawAsEditor = await canEditListItems(item.list_id, user.id);
+    // Same visibility rules as listVisibleItems for shoppers.
     if (item.deleted) return { error: "Item not found." };
-    if (item.display_date && !sawAsEditor) {
+    if (item.display_date) {
       const today = new Date().toISOString().slice(0, 10);
       if (item.display_date > today) return { error: "Item not found." };
     }
 
-    if (item.restricted && !sawAsEditor) {
+    if (item.restricted) {
       const allowed = await sql(
         "select 1 from item_viewers where item_id = $1 and user_id = $2",
         [itemId, user.id],

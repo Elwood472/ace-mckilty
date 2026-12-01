@@ -36,10 +36,12 @@ const FAQS: { id: string; q: string; a: ReactNode }[] = [
       <>
         Yes. After they can view your list, open the list and under{" "}
         <b>Who can view</b> change their access from <b>Shopper</b> to{" "}
-        <b>Shopper/Editor</b>. They can still shop your list like anyone else,
-        and can also add/edit/remove gifts. On their Home page an <b>Edit</b>{" "}
-        button appears next to your name; clicking your name opens your list
-        as a shopper. Switch them back to <b>Shopper</b> anytime.
+        <b>Shopper/Editor</b>. They get two views of your list. In the{" "}
+        <b>shopper view</b> (what you get when you click your name) they shop
+        like anyone else. In the <b>editor view</b> (the <b>Edit</b> button next
+        to your name on their Home page) they can add/edit/remove gifts, and
+        purchase status is hidden, so you can edit together without spoiling
+        anything. Switch them back to <b>Shopper</b> anytime.
         </>
     ),
   },
