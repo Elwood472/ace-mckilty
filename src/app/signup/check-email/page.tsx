@@ -12,13 +12,14 @@ import { ResendVerifyForm } from "./form";
 export default async function SignupCheckEmailPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; sent?: string }>;
 }) {
   const user = await getCurrentUser();
   if (user) redirect("/dashboard");
 
   const sp = await searchParams;
   const linkError = sp.error === "1";
+  const justSent = sp.sent === "1";
   const csrf = await ensureCsrfToken();
   const pendingEmail = await readPendingSignupEmail();
   const stubUrl = await readStubVerifyUrl();
@@ -30,10 +31,19 @@ export default async function SignupCheckEmailPage({
         <p className="brand-title" style={{ fontSize: 22, marginBottom: 12 }}>
           Confirm your email
         </p>
-        {linkError ? (
+        {justSent ? (
+          <p style={{ color: "#060", fontWeight: 700, maxWidth: 420 }}>
+            If that address still needs confirming, we sent another link.
+            Check your inbox and spam folder. Open the newest email, then
+            click <b>Confirm email</b> on the page it opens. If you already
+            confirmed, try{" "}
+            <Link href="/login">signing in</Link>.
+          </p>
+        ) : linkError ? (
           <p style={{ color: "#cc0000", fontWeight: 700, maxWidth: 420 }}>
             That confirmation link is invalid or expired. Request a new one
-            below.
+            below, or try{" "}
+            <Link href="/login">signing in</Link> if you already confirmed.
           </p>
         ) : (
           <p style={{ maxWidth: 420, marginBottom: 12 }}>
@@ -44,8 +54,8 @@ export default async function SignupCheckEmailPage({
                 to <b>{pendingEmail}</b>
               </>
             ) : null}
-            . Open it to finish creating your account. The link expires in 24
-            hours.
+            . Open it, then click <b>Confirm email</b> to finish creating your
+            account. The link expires in 24 hours.
           </p>
         )}
         {stubUrl ? (

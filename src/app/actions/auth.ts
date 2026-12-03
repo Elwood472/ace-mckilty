@@ -14,7 +14,11 @@ import { SIGNIN_FAIL_WINDOW, signInFailKey } from "@/lib/login-captcha";
 import { DISPLAY_NAME_MAX, sanitizePublicLabel } from "@/lib/text";
 import { isAdminEmail } from "@/lib/admin";
 import {
+  clearPendingSignupEmail,
+  clearVerifyTokenCookie,
+  confirmEmailVerification,
   issueEmailVerification,
+  readVerifyTokenCookie,
   setPendingSignupEmail,
   setStubVerifyUrl,
 } from "@/lib/email-verify";
@@ -214,6 +218,13 @@ export async function signIn(
     if (!user.email_verified_at) {
       await setPendingSignupEmail(email);
       const mailed = await issueEmailVerification(user.id, email);
+      if (!mailed.ok) {
+        return {
+          error:
+            mailed.error ||
+            "Could not send confirmation email. Try again later.",
+        };
+      }
       if (mailed.stubVerifyUrl) {
         await setStubVerifyUrl(mailed.stubVerifyUrl);
       }
@@ -272,6 +283,57 @@ export async function signIn(
   return { error: "Could not sign in. Try again in a moment." };
 }
 
+/**
+ * Complete signup email confirmation from the verify page (POST).
+ * Token is read from the httpOnly cookie stashed by middleware — never from
+ * the form — so email-client prefetch GETs cannot burn the one-time token.
+ */
+export async function confirmSignupEmailAction(
+  _prev: AuthState,
+  formData: FormData,
+): Promise<AuthState> {
+  try {
+    await assertCsrf(formData.get("csrf"));
+  } catch {
+    return { error: "Invalid request. Refresh and try again." };
+  }
+
+  let done = false;
+  try {
+    if (
+      !(await checkClientIpRateLimit("verify-confirm-ip", {
+        maxHits: 20,
+        windowMs: 60 * 60 * 1000,
+      }))
+    ) {
+      return { error: "Too many attempts. Try again later." };
+    }
+
+    const token = await readVerifyTokenCookie();
+    const result = await confirmEmailVerification(token);
+    await clearVerifyTokenCookie();
+    if (!result.ok) {
+      return {
+        error: result.alreadyConfirmed
+          ? result.error
+          : "This confirmation link is invalid or expired. Request a new one from the check-email page, or sign in if you already confirmed.",
+      };
+    }
+
+    // Session is created only after an explicit Confirm POST — never on the
+    // email-link GET (that used to leave orphan sessions from scanners).
+    await createSession(result.userId);
+    await clearPendingSignupEmail();
+    done = true;
+  } catch (e) {
+    console.error("[auth] confirm signup email failed", e);
+    return { error: "Could not confirm email. Try again." };
+  }
+
+  if (done) redirect("/profile/security?setup=1");
+  return { error: "Could not confirm email. Try again." };
+}
+
 /** Resend signup confirmation — same generic copy whether or not the address exists. */
 export async function resendSignupVerificationAction(
   _prev: AuthState,
@@ -283,6 +345,7 @@ export async function resendSignupVerificationAction(
     return { error: "Invalid request. Refresh and try again." };
   }
 
+  let redirectSent = false;
   try {
     if (
       !(await checkClientIpRateLimit("verify-resend-ip", {
@@ -305,39 +368,48 @@ export async function resendSignupVerificationAction(
         windowMs: 60 * 60 * 1000,
       }))
     ) {
-      return {
-        ok: "If that address still needs confirming, we sent another link.",
-      };
-    }
-
-    const rows = await sql<{ id: string; email_verified_at: string | null }>(
-      `select id, email_verified_at::text as email_verified_at
-       from users where email = $1`,
-      [email],
-    );
-    const user = rows[0];
-    if (user && !user.email_verified_at) {
-      const mailed = await issueEmailVerification(user.id, email);
-      if (mailed.stubVerifyUrl) {
-        await setStubVerifyUrl(mailed.stubVerifyUrl);
+      // Same success path — do not tip whether the address exists.
+      redirectSent = true;
+    } else {
+      const rows = await sql<{ id: string; email_verified_at: string | null }>(
+        `select id, email_verified_at::text as email_verified_at
+         from users where email = $1`,
+        [email],
+      );
+      const user = rows[0];
+      if (user && !user.email_verified_at) {
+        const mailed = await issueEmailVerification(user.id, email);
+        if (mailed.stubVerifyUrl) {
+          await setStubVerifyUrl(mailed.stubVerifyUrl);
+        }
+        await setPendingSignupEmail(email);
+        if (!mailed.ok) {
+          return {
+            error:
+              mailed.error ||
+              "Could not send confirmation email. Try again later.",
+          };
+        }
       }
-      await setPendingSignupEmail(email);
-      if (!mailed.ok) {
-        return {
-          error:
-            mailed.error ||
-            "Could not send confirmation email. Try again later.",
-        };
-      }
+      redirectSent = true;
     }
-
-    return {
-      ok: "If that address still needs confirming, we sent another link.",
-    };
   } catch (e) {
+    if (
+      e &&
+      typeof e === "object" &&
+      "digest" in e &&
+      typeof (e as { digest?: string }).digest === "string" &&
+      (e as { digest: string }).digest.startsWith("NEXT_REDIRECT")
+    ) {
+      throw e;
+    }
     console.error("[auth] resend verification failed", e);
     return { error: "Could not send email. Try again in a moment." };
   }
+
+  // Drop ?error=1 so the expired-link banner does not stick after a resend.
+  if (redirectSent) redirect("/signup/check-email?sent=1");
+  return { error: "Could not send email. Try again in a moment." };
 }
 
 export async function signOut(formData?: FormData): Promise<void> {

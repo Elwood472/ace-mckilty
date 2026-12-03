@@ -75,7 +75,8 @@ export function middleware(request: NextRequest) {
   const csrf = request.cookies.get(CSRF_COOKIE)?.value || nanoid(32);
 
   // Email links land with ?token= once; stash into httpOnly cookie and strip
-  // the query so the token cannot leak via Referer.
+  // the query so the token cannot leak via Referer. Signup verify and password
+  // reset both require a later POST — do not consume tokens on this GET.
   if (pathname === "/login/reset") {
     const redirected = stashTokenRedirect(
       request,

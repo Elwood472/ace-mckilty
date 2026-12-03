@@ -9,7 +9,11 @@ import { sendEmail } from "@/lib/email";
 
 const VERIFY_TTL_MIN = 60 * 24; // 24 hours
 
-/** httpOnly cookie with raw verify token after the email link is opened. */
+/**
+ * httpOnly cookie with raw verify token after the email link is opened.
+ * Middleware stashes ?token= here; confirmation happens on an explicit POST
+ * so email scanners cannot burn the one-time token with a prefetch GET.
+ */
 export const VERIFY_TOKEN_COOKIE = "gr_email_verify";
 /** Remembers which address just signed up (for resend on check-email). */
 export const PENDING_SIGNUP_EMAIL_COOKIE = "gr_signup_email";
@@ -39,6 +43,7 @@ export function verifyEmailBody(verifyUrl: string): {
   const text =
     `Confirm your Ace McKilty Gift Registry account with this link:\n\n` +
     `${verifyUrl}\n\n` +
+    `After the page opens, click “Confirm email” to finish. ` +
     `This link expires in 24 hours. If you did not create an account, ignore this email.`;
   const safe = verifyUrl
     .replace(/&/g, "&amp;")
@@ -49,8 +54,11 @@ export function verifyEmailBody(verifyUrl: string): {
       <p>Confirm your Ace McKilty Gift Registry account:</p>
       <p><a href="${safe}"
         style="display:inline-block;background:#000080;color:#fff;padding:10px 16px;text-decoration:none;font-weight:700">
-        Confirm email
+        Open confirmation page
       </a></p>
+      <p style="color:#555;font-size:12px">
+        After the page opens, click <b>Confirm email</b> to finish.
+      </p>
       <p style="color:#555;font-size:12px">Or paste this link:<br>${safe}</p>
       <p style="color:#555;font-size:12px">Expires in 24 hours.</p>
     </div>`;
@@ -83,9 +91,10 @@ export async function issueEmailVerification(userId: string, email: string): Pro
     [id, userId, tokenHash, expiresAt],
   );
 
-  const verifyUrl = absoluteAppUrl(
-    `/signup/verify?token=${encodeURIComponent(raw)}`,
-  );
+  // Relative path for local stub UI; absolute apps.grok.bot URL in real mail
+  // (never ace-mckilty.com while Squarespace still strips paths — see app-url).
+  const verifyPath = `/signup/verify?token=${encodeURIComponent(raw)}`;
+  const verifyUrl = absoluteAppUrl(verifyPath);
   const mail = verifyEmailBody(verifyUrl);
   const sent = await sendEmail({
     to: normalized,
@@ -99,14 +108,18 @@ export async function issueEmailVerification(userId: string, email: string): Pro
   }
 
   if (sent.mode === "stub" && !process.env.DATABASE_URL?.trim()) {
-    return { ok: true, stubVerifyUrl: verifyUrl };
+    return { ok: true, stubVerifyUrl: verifyPath };
   }
   return { ok: true };
 }
 
+export type ConfirmEmailResult =
+  | { ok: true; userId: string }
+  | { ok: false; error: string; alreadyConfirmed?: boolean };
+
 export async function confirmEmailVerification(
   rawToken: string,
-): Promise<{ ok: true; userId: string } | { ok: false; error: string }> {
+): Promise<ConfirmEmailResult> {
   if (!rawToken || rawToken.length < 20 || rawToken.length > 200) {
     return { ok: false, error: "This confirmation link is invalid or expired." };
   }
@@ -124,25 +137,53 @@ export async function confirmEmailVerification(
     [want],
   );
   const row = rows[0];
-  if (!row || !safeEqualHex(row.token_hash, want)) {
-    return { ok: false, error: "This confirmation link is invalid or expired." };
+  if (row && safeEqualHex(row.token_hash, want)) {
+    await sql(`update email_verify_tokens set used_at = now() where id = $1`, [
+      row.id,
+    ]);
+    await sql(
+      `update users set email_verified_at = now() where id = $1 and email_verified_at is null`,
+      [row.user_id],
+    );
+    // Drop any other unused verify tokens for this user.
+    await sql(
+      `update email_verify_tokens set used_at = now()
+       where user_id = $1 and used_at is null`,
+      [row.user_id],
+    );
+    return { ok: true, userId: row.user_id };
   }
 
-  await sql(`update email_verify_tokens set used_at = now() where id = $1`, [
-    row.id,
-  ]);
-  await sql(
-    `update users set email_verified_at = now() where id = $1 and email_verified_at is null`,
-    [row.user_id],
+  // Token missing/expired/already used. If this exact token was already
+  // redeemed and the account is verified, say so — matches the common case
+  // where an email scanner (or a first click) consumed the old GET verify
+  // and left a session the user never received in their browser.
+  const prior = await sql<{
+    user_id: string;
+    token_hash: string;
+    used_at: string | null;
+  }>(
+    `select user_id, token_hash, used_at::text as used_at
+     from email_verify_tokens
+     where token_hash = $1`,
+    [want],
   );
-  // Drop any other unused verify tokens for this user.
-  await sql(
-    `update email_verify_tokens set used_at = now()
-     where user_id = $1 and used_at is null`,
-    [row.user_id],
-  );
+  const priorRow = prior[0];
+  if (
+    priorRow &&
+    safeEqualHex(priorRow.token_hash, want) &&
+    priorRow.used_at &&
+    (await isEmailVerified(priorRow.user_id))
+  ) {
+    return {
+      ok: false,
+      alreadyConfirmed: true,
+      error:
+        "This email is already confirmed. Sign in with your password to continue (you’ll be asked to set up two-factor next).",
+    };
+  }
 
-  return { ok: true, userId: row.user_id };
+  return { ok: false, error: "This confirmation link is invalid or expired." };
 }
 
 export async function setPendingSignupEmail(email: string): Promise<void> {

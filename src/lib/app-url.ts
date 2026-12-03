@@ -1,28 +1,47 @@
 /**
- * Absolute public origin for outbound links (invites, password reset).
- * Prefer APP_BASE_URL / NEXT_PUBLIC_APP_URL when set to a real https origin.
- * Fallback is the Cursor-hosted app host (path-preserving). Apex
- * ace-mckilty.com forwarding currently strips paths — only set APP_BASE_URL
- * to that domain after Squarespace "Maintain paths" works end-to-end.
+ * Absolute public origin for outbound links (invites, password reset,
+ * signup confirmation). Prefer APP_BASE_URL / NEXT_PUBLIC_APP_URL when set
+ * to a real https origin that preserves paths.
+ *
+ * Squarespace apex forwarding for ace-mckilty.com / www still strips paths
+ * (GR-31) — email links to those hosts land on "/" and break tokens. Never
+ * use them as the outbound base until Maintain paths works end-to-end.
  */
-export function appBaseUrl(): string {
-  const fromEnv =
-    process.env.APP_BASE_URL?.trim() ||
-    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
-    "";
-  if (fromEnv) {
-    try {
-      const u = new URL(fromEnv);
-      if (u.protocol === "https:" || u.protocol === "http:") {
-        return u.origin;
-      }
-    } catch {
-      // ignore invalid override
+
+const HOSTED_APP_ORIGIN = "https://ace-mckilty.apps.grok.bot";
+
+/** Friendly hosts whose current 301 forwarding drops path + query. */
+const PATH_STRIPPING_HOSTS = new Set([
+  "ace-mckilty.com",
+  "www.ace-mckilty.com",
+]);
+
+function originFromCandidate(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    if (PATH_STRIPPING_HOSTS.has(u.hostname.toLowerCase())) {
+      console.warn(
+        `[app-url] refusing ${u.hostname} for outbound links (path-stripping forward); using ${HOSTED_APP_ORIGIN}`,
+      );
+      return null;
     }
+    return u.origin;
+  } catch {
+    return null;
   }
-  // Hosted default — override with APP_BASE_URL when the public brand URL
-  // preserves paths (invites / reset links must not land on "/").
-  return "https://ace-mckilty.apps.grok.bot";
+}
+
+export function appBaseUrl(): string {
+  for (const raw of [
+    process.env.APP_BASE_URL?.trim(),
+    process.env.NEXT_PUBLIC_APP_URL?.trim(),
+  ]) {
+    if (!raw) continue;
+    const origin = originFromCandidate(raw);
+    if (origin) return origin;
+  }
+  return HOSTED_APP_ORIGIN;
 }
 
 export function absoluteAppUrl(path: string): string {

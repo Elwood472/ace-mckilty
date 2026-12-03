@@ -25,7 +25,8 @@ export function ResendVerifyForm({
     <form action={action}>
       <CsrfField token={csrf} />
       <p style={{ fontSize: 13, marginTop: 0 }}>
-        Didn&apos;t get it? Enter your email to send another link.
+        Didn&apos;t get it, or the link failed? Enter your email to send a
+        fresh confirmation link.
       </p>
       <label className="label" htmlFor="email">
         Email
