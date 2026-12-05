@@ -192,6 +192,7 @@ async function ensurePostgresMigrations(db: pg.Pool): Promise<void> {
       }
     })().catch((error: unknown) => {
       globalForDb.__giftRegistryPgReady = undefined;
+      console.error("[db] migrations failed", error);
       throw error;
     });
   }
