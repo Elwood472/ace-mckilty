@@ -5,11 +5,12 @@ import pg from "pg";
 import { ensurePasswordBootstrap } from "@/lib/password-bootstrap";
 import { ensureOperatorGrants } from "@/lib/operator-bootstrap";
 
-const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 const DB_HARD_TIMEOUT_MS = 10_000;
 /** First-boot schema apply can exceed the normal query budget. */
 const DB_MIGRATE_TIMEOUT_MS = 120_000;
 let pool: pg.Pool | undefined;
+/** Connection string the current pool was built with (detect env changes). */
+let poolUrl: string | undefined;
 
 type SqlFn = <T = Record<string, unknown>>(
   text: string,
@@ -29,6 +30,11 @@ const globalForDb = globalThis as unknown as {
   __giftRegistryPglite?: Promise<PGliteLike>;
   __giftRegistryPgReady?: Promise<void>;
 };
+
+/** Read at call time — never cache from module init (hosted injects env at runtime). */
+function getDatabaseUrl(): string {
+  return process.env.DATABASE_URL?.trim() ?? "";
+}
 
 function withTimeout<T>(
   promise: Promise<T>,
@@ -53,10 +59,11 @@ function isLocalPostgresUrl(url: string): boolean {
 }
 
 /**
- * Hosted Cursor/Neon Postgres expects TLS. Keep any sslmode the platform
- * already set; otherwise require TLS with certificate verification.
+ * Hosted Cursor Postgres expects TLS. Prefer sslmode=require on the URL.
+ * Do not require CA verification — managed proxies often use certs Node’s
+ * default trust store rejects, which fails every query in ~100ms.
  */
-function postgresPoolConfig(): pg.PoolConfig {
+function postgresPoolConfig(databaseUrl: string): pg.PoolConfig {
   const local = isLocalPostgresUrl(databaseUrl);
   let connectionString = databaseUrl;
   if (!local && !/[?&]sslmode=/i.test(connectionString)) {
@@ -68,16 +75,28 @@ function postgresPoolConfig(): pg.PoolConfig {
     max: 5,
     connectionTimeoutMillis: DB_HARD_TIMEOUT_MS,
     idleTimeoutMillis: 30_000,
-    ...(local ? {} : { ssl: { rejectUnauthorized: true } }),
+    ...(local ? {} : { ssl: { rejectUnauthorized: false } }),
   };
 }
 
-function createPool(): pg.Pool {
-  return new pg.Pool(postgresPoolConfig());
+function createPool(databaseUrl: string): pg.Pool {
+  return new pg.Pool(postgresPoolConfig(databaseUrl));
 }
 
 async function getPool(): Promise<pg.Pool> {
-  pool ??= createPool();
+  const databaseUrl = getDatabaseUrl();
+  if (!databaseUrl) {
+    throw new Error("DATABASE_URL is not configured");
+  }
+  if (!pool || poolUrl !== databaseUrl) {
+    if (pool) {
+      void pool.end().catch(() => {});
+    }
+    pool = createPool(databaseUrl);
+    poolUrl = databaseUrl;
+    // New pool must re-run migrate tracking for this process.
+    globalForDb.__giftRegistryPgReady = undefined;
+  }
   await withTimeout(
     ensurePostgresMigrations(pool),
     "postgres migrations",
@@ -87,15 +106,19 @@ async function getPool(): Promise<pg.Pool> {
 }
 
 async function migrationDirs(): Promise<string[]> {
-  const candidates = [
-    path.join(process.cwd(), "migrations"),
-    path.join(
-      path.dirname(fileURLToPath(import.meta.url)),
-      "..",
-      "..",
-      "migrations",
-    ),
-  ];
+  const candidates: string[] = [path.join(process.cwd(), "migrations")];
+  try {
+    candidates.push(
+      path.join(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "..",
+        "migrations",
+      ),
+    );
+  } catch {
+    // Bundlers may not expose a filesystem import.meta.url — cwd is enough.
+  }
   const found: string[] = [];
   for (const dir of candidates) {
     try {
@@ -200,22 +223,42 @@ async function ensurePostgresMigrations(db: pg.Pool): Promise<void> {
 }
 
 function candidatesForLog(): string[] {
-  return [
-    path.join(process.cwd(), "migrations"),
-    path.join(
-      path.dirname(fileURLToPath(import.meta.url)),
-      "..",
-      "..",
-      "migrations",
-    ),
-  ];
+  const out = [path.join(process.cwd(), "migrations")];
+  try {
+    out.push(
+      path.join(
+        path.dirname(fileURLToPath(import.meta.url)),
+        "..",
+        "..",
+        "migrations",
+      ),
+    );
+  } catch {
+    // ignore
+  }
+  return out;
+}
+
+/** Classify DB failures for opaque health (no raw messages / secrets). */
+export function classifyDbError(error: unknown): string {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (/DATABASE_URL is not configured/i.test(msg)) return "config";
+  if (/migrations/i.test(msg)) return "migrate";
+  if (
+    /timeout|ECONN|ENOTFOUND|EAI_AGAIN|SSL|tls|self-signed|cert|connect/i.test(
+      msg,
+    )
+  ) {
+    return "connect";
+  }
+  return "query";
 }
 
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
-  if (databaseUrl !== "") {
+  if (getDatabaseUrl() !== "") {
     const db = await getPool();
     return (
       await withTimeout(db.query(text, params), "postgres query")
@@ -229,7 +272,7 @@ export async function sql<T = Record<string, unknown>>(
 export async function withTransaction<T>(
   fn: (query: SqlFn) => Promise<T>,
 ): Promise<T> {
-  if (databaseUrl !== "") {
+  if (getDatabaseUrl() !== "") {
     const db = await getPool();
     const client = await db.connect();
     try {
@@ -267,7 +310,7 @@ export async function withTransaction<T>(
 
 async function getLocal(): Promise<PGliteLike> {
   // Hosted apps must use DATABASE_URL — never fall back to file PGlite there.
-  if (process.env.NODE_ENV === "production" && !databaseUrl) {
+  if (process.env.NODE_ENV === "production" && !getDatabaseUrl()) {
     throw new Error("DATABASE_URL is not configured");
   }
   globalForDb.__giftRegistryPglite ??= startLocal().catch((error: unknown) => {

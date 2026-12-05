@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { sql } from "@/lib/db";
+import { classifyDbError, sql } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Opaque readiness probe. Success/failure only — no schema, env, or
- * error-text details in the response body.
+ * Opaque readiness probe. On failure, a short `code` only (config|connect|
+ * migrate|query) — no schema counts, env flags, or raw error text.
  */
 export async function GET() {
   try {
@@ -13,6 +13,9 @@ export async function GET() {
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("[health] db check failed", error);
-    return NextResponse.json({ ok: false }, { status: 503 });
+    return NextResponse.json(
+      { ok: false, code: classifyDbError(error) },
+      { status: 503 },
+    );
   }
 }
