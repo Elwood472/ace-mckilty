@@ -123,7 +123,7 @@ export default async function DashboardPage() {
           <>
             <table
               className="legacy-table desktop-only"
-              style={{ maxWidth: 980 }}
+              style={{ maxWidth: 720 }}
             >
               <thead>
                 <tr>
@@ -132,8 +132,6 @@ export default async function DashboardPage() {
                   <th>Birthday</th>
                   <th>Days</th>
                   <th>Last Item Added</th>
-                  <th>Last Item Modified</th>
-                  <th>Last Item Removed</th>
                 </tr>
               </thead>
               <tbody>
@@ -186,15 +184,6 @@ export default async function DashboardPage() {
                     <td align="right" className={activityClass(p.last_added)}>
                       {p.last_added ? formatMdY(p.last_added) : ""}
                     </td>
-                    <td
-                      align="right"
-                      className={activityClass(p.last_modified)}
-                    >
-                      {p.last_modified ? formatMdY(p.last_modified) : ""}
-                    </td>
-                    <td align="right" className={activityClass(p.last_removed)}>
-                      {p.last_removed ? formatMdY(p.last_removed) : ""}
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -228,14 +217,6 @@ export default async function DashboardPage() {
                     <dt>Added</dt>
                     <dd className={activityClass(p.last_added)}>
                       {p.last_added ? formatMdY(p.last_added) : "—"}
-                    </dd>
-                    <dt>Modified</dt>
-                    <dd className={activityClass(p.last_modified)}>
-                      {p.last_modified ? formatMdY(p.last_modified) : "—"}
-                    </dd>
-                    <dt>Removed</dt>
-                    <dd className={activityClass(p.last_removed)}>
-                      {p.last_removed ? formatMdY(p.last_removed) : "—"}
                     </dd>
                   </dl>
                   <div className="stack-card-links">
