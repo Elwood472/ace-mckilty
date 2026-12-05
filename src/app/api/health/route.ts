@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { classifyDbError, sql } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 /**
  * Opaque readiness probe. On failure, a short `code` only (config|connect|

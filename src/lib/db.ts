@@ -1,4 +1,5 @@
 import { mkdir, readdir, readFile } from "node:fs/promises";
+import { env as nodeEnv } from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -31,9 +32,38 @@ const globalForDb = globalThis as unknown as {
   __giftRegistryPgReady?: Promise<void>;
 };
 
-/** Read at call time — never cache from module init (hosted injects env at runtime). */
+/**
+ * Read hosted DB URL at call time.
+ * Use dynamic key access + node:process.env so bundlers cannot replace
+ * `process.env.DATABASE_URL` with an empty string from build-time (when the
+ * platform has not injected the runtime secret yet). That inlining was
+ * surfacing as health code "config" and breaking every login.
+ */
+function readRuntimeEnv(name: string): string {
+  try {
+    const fromNode = nodeEnv[name];
+    if (typeof fromNode === "string" && fromNode.trim()) return fromNode.trim();
+  } catch {
+    // ignore
+  }
+  try {
+    const fromProcess = process.env[name];
+    if (typeof fromProcess === "string" && fromProcess.trim()) {
+      return fromProcess.trim();
+    }
+  } catch {
+    // ignore
+  }
+  return "";
+}
+
 function getDatabaseUrl(): string {
-  return process.env.DATABASE_URL?.trim() ?? "";
+  return (
+    readRuntimeEnv("DATABASE_URL") ||
+    readRuntimeEnv("POSTGRES_URL") ||
+    readRuntimeEnv("POSTGRES_PRISMA_URL") ||
+    ""
+  );
 }
 
 function withTimeout<T>(

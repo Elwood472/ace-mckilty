@@ -33,7 +33,9 @@ const nextConfig: NextConfig = {
       bodySizeLimit: "3mb",
     },
   },
-  serverExternalPackages: ["@electric-sql/pglite"],
+  // Keep DB drivers out of the Turbopack graph so runtime env (DATABASE_URL)
+  // is read from the real Node process, not a build-time snapshot.
+  serverExternalPackages: ["@electric-sql/pglite", "pg"],
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   turbopack: {
     rules: {

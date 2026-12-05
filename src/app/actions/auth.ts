@@ -41,7 +41,7 @@ function authSoftFail(e: unknown, fallback: string): AuthState {
   const msg = e instanceof Error ? e.message : String(e);
   console.error("[auth] soft-fail", msg, e);
   if (
-    /timeout|ECONN|SSL|tls|self-signed|migrations|does not exist|enotfound|connection/i.test(
+    /timeout|ECONN|SSL|tls|self-signed|migrations|does not exist|enotfound|connection|DATABASE_URL|not configured/i.test(
       msg,
     )
   ) {
