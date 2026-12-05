@@ -25,6 +25,10 @@
 *.pem
 .data/
 
+# Build-time baked DB URL (never commit)
+/packages/gift-registry-env/runtime-url.cjs
+
+
 # debug
 npm-debug.log*
 yarn-debug.log*

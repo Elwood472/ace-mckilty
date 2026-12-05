@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  bakedUrlPresent,
   databaseUrl as liveDatabaseUrl,
   envKeyCount as liveEnvKeyCount,
   has as liveEnvHas,
@@ -68,11 +69,17 @@ async function ensureRequestTimeEnv(): Promise<void> {
 }
 
 /** Opaque hint for /api/health when DATABASE_URL is missing. */
-export function databaseConfigHint(): "empty" | "missing" | "present" {
+export function databaseConfigHint():
+  | "empty"
+  | "missing"
+  | "nofile"
+  | "present" {
   if (getDatabaseUrl()) return "present";
+  if (bakedUrlPresent()) return "present";
   if (liveEnvKeyCount() === 0) return "empty";
   if (liveEnvHas("DATABASE_URL") || liveEnvHas("POSTGRES_URL")) return "present";
-  return "missing";
+  // Env has other keys but no DB URL and no build-time baked module.
+  return "nofile";
 }
 
 function withTimeout<T>(

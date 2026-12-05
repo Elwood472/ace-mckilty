@@ -4,15 +4,15 @@
  * Unbundled CommonJS env reader (serverExternalPackages).
  *
  * Order:
- * 1) /proc/self/environ (real OS env — bypasses Next's process.env snapshot)
- * 2) process.env
- * 3) build-time file written by scripts/persist-runtime-db-url.mjs
- *    (hosted builds inject DATABASE_URL for migrate but not always for
- *    the Next server process)
+ * 1) require("./runtime-url.cjs") written at build by persist-runtime-db-url
+ * 2) /proc/self/environ
+ * 3) process.env
+ * 4) plaintext files under .next / .data
  */
 
 var procEnvironCache = null;
 var fileUrlCache = undefined;
+var bakedUrlCache = undefined;
 
 function readProcEnviron() {
   if (procEnvironCache) return procEnvironCache;
@@ -56,6 +56,21 @@ function lookLikePostgresUrl(value) {
   return typeof value === "string" && /^postgres(ql)?:\/\//i.test(value.trim());
 }
 
+function readBakedRuntimeUrl() {
+  if (bakedUrlCache !== undefined) return bakedUrlCache;
+  bakedUrlCache = "";
+  try {
+    // Same folder as this module — survives as part of gift-registry-env.
+    var baked = require("./runtime-url.cjs");
+    if (typeof baked === "string" && lookLikePostgresUrl(baked)) {
+      bakedUrlCache = baked.trim();
+    }
+  } catch (_err) {
+    bakedUrlCache = "";
+  }
+  return bakedUrlCache;
+}
+
 function readPersistedDatabaseUrl() {
   if (fileUrlCache !== undefined) return fileUrlCache;
   fileUrlCache = "";
@@ -66,7 +81,6 @@ function readPersistedDatabaseUrl() {
     var candidates = [
       path.join(cwd, ".next", "gift-registry-database-url"),
       path.join(cwd, ".data", "runtime-database-url"),
-      // Standalone / nested server cwd fallbacks
       path.join(cwd, "..", ".next", "gift-registry-database-url"),
       path.join(cwd, "..", "..", ".next", "gift-registry-database-url"),
     ];
@@ -89,6 +103,9 @@ function readPersistedDatabaseUrl() {
 }
 
 function databaseUrl() {
+  var baked = readBakedRuntimeUrl();
+  if (baked) return baked;
+
   var named =
     read("DATABASE_URL") ||
     read("POSTGRES_URL") ||
@@ -141,11 +158,16 @@ function has(name) {
     (name === "DATABASE_URL" ||
       name === "POSTGRES_URL" ||
       name === "DATABASE_URL_UNPOOLED") &&
-    readPersistedDatabaseUrl()
+    databaseUrl()
   ) {
     return true;
   }
   return false;
+}
+
+/** Opaque: whether the build-time baked module loaded. */
+function bakedUrlPresent() {
+  return readBakedRuntimeUrl() !== "";
 }
 
 module.exports = {
@@ -153,4 +175,5 @@ module.exports = {
   databaseUrl: databaseUrl,
   envKeyCount: envKeyCount,
   has: has,
+  bakedUrlPresent: bakedUrlPresent,
 };
