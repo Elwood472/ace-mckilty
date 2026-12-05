@@ -5,6 +5,10 @@ import { getCurrentUser } from "@/lib/session";
 import { resolveTheme, themeToCssVars } from "@/lib/theme";
 import "./globals.css";
 
+/** Always request-time — session/theme need runtime DATABASE_URL + cookies. */
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
 export const metadata: Metadata = {
   title: {
     default: "Ace McKilty",

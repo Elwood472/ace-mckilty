@@ -1,7 +1,12 @@
 import { mkdir, readdir, readFile } from "node:fs/promises";
-import { env as nodeEnv } from "node:process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  databaseUrl as liveDatabaseUrl,
+  envKeyCount as liveEnvKeyCount,
+  has as liveEnvHas,
+} from "gift-registry-env";
+import { connection } from "next/server";
 import pg from "pg";
 import { ensurePasswordBootstrap } from "@/lib/password-bootstrap";
 import { ensureOperatorGrants } from "@/lib/operator-bootstrap";
@@ -33,37 +38,41 @@ const globalForDb = globalThis as unknown as {
 };
 
 /**
- * Read hosted DB URL at call time.
- * Use dynamic key access + node:process.env so bundlers cannot replace
- * `process.env.DATABASE_URL` with an empty string from build-time (when the
- * platform has not injected the runtime secret yet). That inlining was
- * surfacing as health code "config" and breaking every login.
+ * Keep a static DATABASE_URL reference in this module so Next includes the
+ * key in the server env graph (some bundlers drop purely dynamic lookups).
+ * Prefer the external CJS reader at call time — that file is not bundled.
  */
-function readRuntimeEnv(name: string): string {
-  try {
-    const fromNode = nodeEnv[name];
-    if (typeof fromNode === "string" && fromNode.trim()) return fromNode.trim();
-  } catch {
-    // ignore
-  }
-  try {
-    const fromProcess = process.env[name];
-    if (typeof fromProcess === "string" && fromProcess.trim()) {
-      return fromProcess.trim();
-    }
-  } catch {
-    // ignore
-  }
-  return "";
-}
+const STATIC_DATABASE_URL = process.env.DATABASE_URL?.trim() ?? "";
+const STATIC_POSTGRES_URL = process.env.POSTGRES_URL?.trim() ?? "";
+const STATIC_DATABASE_URL_UNPOOLED =
+  process.env.DATABASE_URL_UNPOOLED?.trim() ?? "";
 
 function getDatabaseUrl(): string {
+  const live = liveDatabaseUrl();
+  if (live) return live;
   return (
-    readRuntimeEnv("DATABASE_URL") ||
-    readRuntimeEnv("POSTGRES_URL") ||
-    readRuntimeEnv("POSTGRES_PRISMA_URL") ||
+    STATIC_DATABASE_URL ||
+    STATIC_POSTGRES_URL ||
+    STATIC_DATABASE_URL_UNPOOLED ||
     ""
   );
+}
+
+/** Opt into request-time rendering before reading hosted env (Next 16). */
+async function ensureRequestTimeEnv(): Promise<void> {
+  try {
+    await connection();
+  } catch {
+    // Outside a request (scripts/tests) — sync env read is enough.
+  }
+}
+
+/** Opaque hint for /api/health when DATABASE_URL is missing. */
+export function databaseConfigHint(): "empty" | "missing" | "present" {
+  if (getDatabaseUrl()) return "present";
+  if (liveEnvKeyCount() === 0) return "empty";
+  if (liveEnvHas("DATABASE_URL") || liveEnvHas("POSTGRES_URL")) return "present";
+  return "missing";
 }
 
 function withTimeout<T>(
@@ -114,6 +123,7 @@ function createPool(databaseUrl: string): pg.Pool {
 }
 
 async function getPool(): Promise<pg.Pool> {
+  await ensureRequestTimeEnv();
   const databaseUrl = getDatabaseUrl();
   if (!databaseUrl) {
     throw new Error("DATABASE_URL is not configured");
@@ -288,6 +298,7 @@ export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
+  await ensureRequestTimeEnv();
   if (getDatabaseUrl() !== "") {
     const db = await getPool();
     return (
@@ -302,6 +313,7 @@ export async function sql<T = Record<string, unknown>>(
 export async function withTransaction<T>(
   fn: (query: SqlFn) => Promise<T>,
 ): Promise<T> {
+  await ensureRequestTimeEnv();
   if (getDatabaseUrl() !== "") {
     const db = await getPool();
     const client = await db.connect();
@@ -339,6 +351,7 @@ export async function withTransaction<T>(
 }
 
 async function getLocal(): Promise<PGliteLike> {
+  await ensureRequestTimeEnv();
   // Hosted apps must use DATABASE_URL — never fall back to file PGlite there.
   if (process.env.NODE_ENV === "production" && !getDatabaseUrl()) {
     throw new Error("DATABASE_URL is not configured");

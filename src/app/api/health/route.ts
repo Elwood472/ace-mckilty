@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { classifyDbError, sql } from "@/lib/db";
+import { classifyDbError, databaseConfigHint, sql } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /**
  * Opaque readiness probe. On failure, a short `code` only (config|connect|
- * migrate|query) — no schema counts, env flags, or raw error text.
+ * migrate|query) — no schema counts, env values, or raw error text.
+ * `config` may include hint empty|missing when DATABASE_URL is absent.
  */
 export async function GET() {
   try {
@@ -14,9 +15,15 @@ export async function GET() {
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("[health] db check failed", error);
-    return NextResponse.json(
-      { ok: false, code: classifyDbError(error) },
-      { status: 503 },
-    );
+    const code = classifyDbError(error);
+    if (code === "config") {
+      const hint = databaseConfigHint();
+      console.error("[health] database config hint", hint);
+      return NextResponse.json(
+        { ok: false, code, hint },
+        { status: 503 },
+      );
+    }
+    return NextResponse.json({ ok: false, code }, { status: 503 });
   }
 }

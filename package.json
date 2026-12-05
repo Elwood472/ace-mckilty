@@ -12,6 +12,7 @@
   "dependencies": {
     "@electric-sql/pglite": "^0.5.16",
     "bcryptjs": "^3.0.3",
+    "gift-registry-env": "file:./packages/gift-registry-env",
     "nanoid": "^6.0.2",
     "next": "16.4.6",
     "otpauth": "^9.6.0",

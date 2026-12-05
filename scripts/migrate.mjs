@@ -6,7 +6,21 @@ const files = (await readdir("migrations").catch(() => []))
   .filter((f) => f.endsWith(".sql"))
   .sort();
 if (url === "" || files.length === 0) {
-  console.log("migrate: nothing to do");
+  let declaresPostgres = false;
+  try {
+    const raw = await readFile("cursor-app.json", "utf8");
+    declaresPostgres = JSON.parse(raw)?.database === "postgres";
+  } catch {
+    // local / missing config
+  }
+  if (declaresPostgres && url === "" && files.length > 0) {
+    // Hosted builds must inject DATABASE_URL; local `next build` still skips.
+    console.warn(
+      "migrate: cursor-app.json declares postgres but DATABASE_URL is unset — skipping (local ok; hosted publish would ship without DB)",
+    );
+  } else {
+    console.log("migrate: nothing to do");
+  }
   process.exit(0);
 }
 const conn = process.env.DATABASE_URL_UNPOOLED?.trim() || url;
