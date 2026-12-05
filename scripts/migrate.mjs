@@ -19,7 +19,8 @@ if (!local && !/[?&]sslmode=/i.test(connectionString)) {
 }
 const client = new pg.Client({
   connectionString,
-  ...(local ? {} : { ssl: { rejectUnauthorized: true } }),
+  // Encrypt via sslmode=require; skip CA verify for managed-proxy certs.
+    ...(local ? {} : { ssl: { rejectUnauthorized: false } }),
 });
 await client.connect();
 try {
