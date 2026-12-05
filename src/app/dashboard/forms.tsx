@@ -21,6 +21,7 @@ export type DigestPrefsFormValues = {
   send_hour: number;
   birthday_lead_days: number;
   christmas_window: boolean;
+  year_round: boolean;
 };
 
 const initial: ActionState = {};
@@ -293,9 +294,9 @@ export function DigestPrefsForm({
       <Flash error={state.error} ok={state.ok} />
       <p style={{ fontSize: 13, color: "#444", margin: "0 0 8px" }}>
         One daily email listing people you subscribe to who added gifts — name,
-        item, and price only (no item links). Sent only when someone is in
-        season: within your birthday lead days, or Dec&nbsp;1–24 if Christmas is
-        on. Quiet days send nothing.
+        item, and price only (no item links). By default, only near their
+        birthday (lead days) and/or Dec&nbsp;1–24. Turn on year-round to get
+        adds anytime. Quiet days send nothing.
       </p>
       <label className="label" htmlFor="digest-tz">
         Time zone
@@ -349,6 +350,18 @@ export function DigestPrefsForm({
           defaultChecked={prefs.christmas_window}
         />
         Also include Dec 1–24 (Christmas)
+      </label>
+      <label
+        htmlFor="digest-year-round"
+        style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}
+      >
+        <input
+          id="digest-year-round"
+          name="yearRound"
+          type="checkbox"
+          defaultChecked={prefs.year_round}
+        />
+        Anytime they add gifts (year-round, not only in season)
       </label>
       <button type="submit" className="btn btn-primary" disabled={pending}>
         {pending ? "Saving…" : "Save digest settings"}

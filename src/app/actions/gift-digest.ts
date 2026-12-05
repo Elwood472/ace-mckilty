@@ -61,6 +61,7 @@ export async function saveDigestPrefsAction(
     const sendHour = Number(formString(formData, "sendHour"));
     const birthdayLeadDays = Number(formString(formData, "birthdayLeadDays"));
     const christmasWindow = formData.get("christmasWindow") === "on";
+    const yearRound = formData.get("yearRound") === "on";
     if (!Number.isFinite(sendHour) || !Number.isFinite(birthdayLeadDays)) {
       return { error: "Check your digest settings numbers." };
     }
@@ -70,6 +71,7 @@ export async function saveDigestPrefsAction(
       sendHour: Math.trunc(sendHour),
       birthdayLeadDays: Math.trunc(birthdayLeadDays),
       christmasWindow,
+      yearRound,
     });
     revalidatePath("/settings");
     revalidatePath("/dashboard");

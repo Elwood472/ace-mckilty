@@ -6,6 +6,8 @@ export type DigestPrefs = {
   send_hour: number;
   birthday_lead_days: number;
   christmas_window: boolean;
+  /** When true, include subscribed people year-round (not only in season). */
+  year_round: boolean;
   last_sent_on: string | null;
 };
 
@@ -14,6 +16,7 @@ export const DEFAULT_DIGEST_PREFS: DigestPrefs = {
   send_hour: 8,
   birthday_lead_days: 30,
   christmas_window: true,
+  year_round: false,
   last_sent_on: null,
 };
 
@@ -38,9 +41,11 @@ export async function getDigestPrefs(userId: string): Promise<DigestPrefs> {
     send_hour: number;
     birthday_lead_days: number;
     christmas_window: boolean;
+    year_round: boolean;
     last_sent_on: string | null;
   }>(
     `select timezone, send_hour, birthday_lead_days, christmas_window,
+            coalesce(year_round, false) as year_round,
             last_sent_on::text as last_sent_on
      from gift_digest_prefs where user_id = $1`,
     [userId],
@@ -51,6 +56,7 @@ export async function getDigestPrefs(userId: string): Promise<DigestPrefs> {
     send_hour: rows[0].send_hour,
     birthday_lead_days: rows[0].birthday_lead_days,
     christmas_window: rows[0].christmas_window,
+    year_round: rows[0].year_round,
     last_sent_on: rows[0].last_sent_on,
   };
 }
@@ -126,10 +132,12 @@ export function personInDigestWindow(opts: {
   birthday: string | null;
   birthdayLeadDays: number;
   christmasWindow: boolean;
+  yearRound: boolean;
   zoneY: number;
   zoneM: number;
   zoneD: number;
 }): boolean {
+  if (opts.yearRound) return true;
   if (opts.christmasWindow && inChristmasWindow(opts.zoneM, opts.zoneD)) {
     return true;
   }
@@ -262,6 +270,7 @@ async function collectDigestBlocks(opts: {
         birthday: person.birthday,
         birthdayLeadDays: opts.prefs.birthday_lead_days,
         christmasWindow: opts.prefs.christmas_window,
+        yearRound: opts.prefs.year_round,
         zoneY: opts.clock.y,
         zoneM: opts.clock.m,
         zoneD: opts.clock.d,
@@ -349,11 +358,12 @@ export async function runDueGiftDigests(
       send_hour: number | null;
       birthday_lead_days: number | null;
       christmas_window: boolean | null;
+      year_round: boolean | null;
       last_sent_on: string | null;
     }>(
       `select distinct u.id as user_id, u.email,
               p.timezone, p.send_hour, p.birthday_lead_days, p.christmas_window,
-              p.last_sent_on::text as last_sent_on
+              p.year_round, p.last_sent_on::text as last_sent_on
        from gift_digest_subscriptions s
        join users u on u.id = s.subscriber_id
        left join gift_digest_prefs p on p.user_id = u.id
@@ -374,6 +384,10 @@ export async function runDueGiftDigests(
           sub.christmas_window == null
             ? DEFAULT_DIGEST_PREFS.christmas_window
             : sub.christmas_window,
+        year_round:
+          sub.year_round == null
+            ? DEFAULT_DIGEST_PREFS.year_round
+            : sub.year_round,
         last_sent_on: sub.last_sent_on,
       };
 
@@ -470,6 +484,7 @@ export async function saveDigestPrefs(opts: {
   sendHour: number;
   birthdayLeadDays: number;
   christmasWindow: boolean;
+  yearRound: boolean;
 }): Promise<{ ok?: string; error?: string }> {
   const timezone = opts.timezone.trim() || DEFAULT_DIGEST_PREFS.timezone;
   if (timezone.length > 64) return { error: "Timezone is too long." };
@@ -482,13 +497,15 @@ export async function saveDigestPrefs(opts: {
 
   await sql(
     `insert into gift_digest_prefs
-       (user_id, timezone, send_hour, birthday_lead_days, christmas_window, updated_at)
-     values ($1, $2, $3, $4, $5, now())
+       (user_id, timezone, send_hour, birthday_lead_days, christmas_window,
+        year_round, updated_at)
+     values ($1, $2, $3, $4, $5, $6, now())
      on conflict (user_id) do update set
        timezone = excluded.timezone,
        send_hour = excluded.send_hour,
        birthday_lead_days = excluded.birthday_lead_days,
        christmas_window = excluded.christmas_window,
+       year_round = excluded.year_round,
        updated_at = now()`,
     [
       opts.userId,
@@ -496,6 +513,7 @@ export async function saveDigestPrefs(opts: {
       opts.sendHour,
       opts.birthdayLeadDays,
       opts.christmasWindow,
+      opts.yearRound,
     ],
   );
   return { ok: "Digest settings saved." };
