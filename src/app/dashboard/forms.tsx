@@ -7,9 +7,21 @@ import {
   requestListAccessByEmail,
   type ActionState,
 } from "@/app/actions/access";
+import {
+  saveDigestPrefsAction,
+  toggleDigestSubscriptionAction,
+  type DigestActionState,
+} from "@/app/actions/gift-digest";
 import { createTogetherList } from "@/app/actions/lists";
 import { CsrfField } from "@/components/csrf-field";
 import { Flash } from "@/components/flash";
+
+export type DigestPrefsFormValues = {
+  timezone: string;
+  send_hour: number;
+  birthday_lead_days: number;
+  christmas_window: boolean;
+};
 
 const initial: ActionState = {};
 
@@ -213,6 +225,133 @@ export function CreateTogetherForm({
       </fieldset>
       <button type="submit" className="btn btn-primary" disabled={pending}>
         {pending ? "Creating…" : "Create together list"}
+      </button>
+    </form>
+  );
+}
+
+const digestInitial: DigestActionState = {};
+
+export function DigestSubscribeForm({
+  csrf,
+  personId,
+  subscribed,
+}: {
+  csrf: string;
+  personId: string;
+  subscribed: boolean;
+}) {
+  const [state, action, pending] = useActionState(
+    toggleDigestSubscriptionAction,
+    digestInitial,
+  );
+
+  return (
+    <form action={action} style={{ display: "inline" }}>
+      <CsrfField token={csrf} />
+      <input type="hidden" name="personId" value={personId} />
+      <input type="hidden" name="subscribe" value={subscribed ? "0" : "1"} />
+      <button
+        type="submit"
+        className="btn"
+        disabled={pending}
+        title={
+          subscribed
+            ? "Stop daily gift-add emails for this person"
+            : "Email me when they add gifts (in season)"
+        }
+        style={{ textDecoration: "none", padding: "0 8px", fontSize: 12 }}
+      >
+        {pending ? "…" : subscribed ? "Subscribed" : "Subscribe"}
+      </button>
+      {state.error ? (
+        <span style={{ fontSize: 11, color: "#900", marginLeft: 6 }}>
+          {state.error}
+        </span>
+      ) : null}
+    </form>
+  );
+}
+
+export function DigestPrefsForm({
+  csrf,
+  prefs,
+  timezones,
+}: {
+  csrf: string;
+  prefs: DigestPrefsFormValues;
+  timezones: string[];
+}) {
+  const [state, action, pending] = useActionState(
+    saveDigestPrefsAction,
+    digestInitial,
+  );
+
+  return (
+    <form action={action} className="space-y-2" style={{ maxWidth: 520 }}>
+      <CsrfField token={csrf} />
+      <Flash error={state.error} ok={state.ok} />
+      <p style={{ fontSize: 13, color: "#444", margin: "0 0 8px" }}>
+        One daily email listing people you subscribe to who added gifts — name,
+        item, and price only (no item links). Sent only when someone is in
+        season: within your birthday lead days, or Dec&nbsp;1–24 if Christmas is
+        on. Quiet days send nothing.
+      </p>
+      <label className="label" htmlFor="digest-tz">
+        Time zone
+      </label>
+      <select
+        id="digest-tz"
+        name="timezone"
+        className="field"
+        defaultValue={prefs.timezone}
+      >
+        {timezones.map((tz) => (
+          <option key={tz} value={tz}>
+            {tz}
+          </option>
+        ))}
+      </select>
+      <label className="label" htmlFor="digest-hour">
+        Send hour (0–23, local)
+      </label>
+      <input
+        id="digest-hour"
+        name="sendHour"
+        type="number"
+        min={0}
+        max={23}
+        className="field"
+        defaultValue={prefs.send_hour}
+        required
+      />
+      <label className="label" htmlFor="digest-lead">
+        Days before birthday
+      </label>
+      <input
+        id="digest-lead"
+        name="birthdayLeadDays"
+        type="number"
+        min={0}
+        max={365}
+        className="field"
+        defaultValue={prefs.birthday_lead_days}
+        required
+      />
+      <label
+        htmlFor="digest-xmas"
+        style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}
+      >
+        <input
+          id="digest-xmas"
+          name="christmasWindow"
+          type="checkbox"
+          defaultChecked={prefs.christmas_window}
+        />
+        Also include Dec 1–24 (Christmas)
+      </label>
+      <button type="submit" className="btn btn-primary" disabled={pending}>
+        {pending ? "Saving…" : "Save digest settings"}
       </button>
     </form>
   );

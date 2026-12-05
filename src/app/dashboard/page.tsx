@@ -12,9 +12,17 @@ import { isProvisionedAdmin } from "@/lib/admin";
 import {
   CreateTogetherForm,
   DecideRequestForm,
+  DigestPrefsForm,
+  DigestSubscribeForm,
   FindByEmailForm,
   InviteMyListForm,
 } from "./forms";
+import {
+  digestTimezoneOptions,
+  getDigestPrefs,
+  listDigestSubscriptionIds,
+  runDueGiftDigests,
+} from "@/lib/gift-digest";
 
 export default async function DashboardPage() {
   const user = await requireAppUser();
@@ -22,10 +30,17 @@ export default async function DashboardPage() {
   const myListId = await ensurePersonalList(user.id, user.display_name);
   const showAdmin = isProvisionedAdmin(user);
 
-  const [people, updates] = await Promise.all([
+  const [people, updates, digestPrefs, digestSubs] = await Promise.all([
     listPeopleToBuyFor(user.id),
     listHomeUpdates(user.id),
+    getDigestPrefs(user.id),
+    listDigestSubscriptionIds(user.id),
   ]);
+
+  // Opportunistic daily digests (family-scale traffic; cron route also available).
+  void runDueGiftDigests().catch((err) => {
+    console.error("[gift-digest] opportunistic run failed", err);
+  });
 
   const incoming = await sql<{
     id: string;
@@ -132,6 +147,7 @@ export default async function DashboardPage() {
                   <th>Birthday</th>
                   <th>Days</th>
                   <th>Last Item Added</th>
+                  <th>Email alerts</th>
                 </tr>
               </thead>
               <tbody>
@@ -184,6 +200,13 @@ export default async function DashboardPage() {
                     <td align="right" className={activityClass(p.last_added)}>
                       {p.last_added ? formatMdY(p.last_added) : ""}
                     </td>
+                    <td>
+                      <DigestSubscribeForm
+                        csrf={csrf}
+                        personId={p.user_id}
+                        subscribed={digestSubs.has(p.user_id)}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -230,12 +253,32 @@ export default async function DashboardPage() {
                     >
                       Profile
                     </Link>
+                    {" · "}
+                    <DigestSubscribeForm
+                      csrf={csrf}
+                      personId={p.user_id}
+                      subscribed={digestSubs.has(p.user_id)}
+                    />
                   </div>
                 </li>
               ))}
             </ul>
           </>
         )}
+
+        <div
+          className="panel"
+          style={{ marginTop: 16, maxWidth: 560, width: "100%" }}
+        >
+          <div className="panel-head">Daily gift-add email</div>
+          <div style={{ padding: 10 }}>
+            <DigestPrefsForm
+              csrf={csrf}
+              prefs={digestPrefs}
+              timezones={digestTimezoneOptions()}
+            />
+          </div>
+        </div>
 
         {incoming.length > 0 ? (
           <>
