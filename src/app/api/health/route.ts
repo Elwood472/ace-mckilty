@@ -4,36 +4,15 @@ import { sql } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 /**
- * Lightweight readiness probe for hosted debugging.
- * Does not expose connection strings or secret values.
+ * Opaque readiness probe. Success/failure only — no schema, env, or
+ * error-text details in the response body.
  */
 export async function GET() {
-  const started = Date.now();
-  const hasDatabaseUrl = Boolean(process.env.DATABASE_URL?.trim());
   try {
-    const rows = await sql<{ ok: number; migration_count: string }>(
-      `select 1::int as ok,
-              (select count(*)::text from schema_migrations) as migration_count`,
-    );
-    return NextResponse.json({
-      ok: true,
-      db: true,
-      hasDatabaseUrl,
-      migrationCount: Number(rows[0]?.migration_count ?? 0),
-      ms: Date.now() - started,
-    });
+    await sql(`select 1`);
+    return NextResponse.json({ ok: true });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "unknown error";
     console.error("[health] db check failed", error);
-    return NextResponse.json(
-      {
-        ok: false,
-        db: false,
-        hasDatabaseUrl,
-        error: message.slice(0, 300),
-        ms: Date.now() - started,
-      },
-      { status: 503 },
-    );
+    return NextResponse.json({ ok: false }, { status: 503 });
   }
 }
