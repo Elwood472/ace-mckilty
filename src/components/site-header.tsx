@@ -85,6 +85,10 @@ export async function SiteHeader({
                 <span className="site-header-nav-sep" aria-hidden>
                   ·
                 </span>
+                <Link href="/settings">Settings</Link>
+                <span className="site-header-nav-sep" aria-hidden>
+                  ·
+                </span>
                 <Link href="/profile/security">Security</Link>
                 <span className="site-header-nav-sep" aria-hidden>
                   ·

@@ -28,6 +28,8 @@ export default async function AppearancePage() {
           {" · "}
           <Link href="/profile/edit">Edit profile</Link>
           {" · "}
+          <Link href="/settings">Settings</Link>
+          {" · "}
           <Link href="/profile/security">Security</Link>
         </p>
         <h1 className="brand-title" style={{ fontSize: 22, marginTop: 8 }}>

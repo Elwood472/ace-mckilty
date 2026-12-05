@@ -10,6 +10,7 @@ export function HomeToolbar({
   const items: { href: string; label: string }[] = [
     { href: `/profile/${userId}`, label: "My profile" },
     { href: `/lists/${myListId}`, label: "My gifts" },
+    { href: "/settings", label: "Settings" },
   ];
 
   return (

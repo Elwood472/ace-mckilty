@@ -47,6 +47,8 @@ export default async function SecuritySettingsPage({
             <Link href="/dashboard">← Home</Link>
             {" · "}
             <Link href="/profile/edit">Edit profile</Link>
+            {" · "}
+            <Link href="/settings">Settings</Link>
           </p>
         ) : null}
         <h1 className="brand-title" style={{ fontSize: 22, marginTop: 8 }}>

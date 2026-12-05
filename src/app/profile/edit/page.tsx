@@ -30,6 +30,8 @@ export default async function EditProfilePage() {
           {" · "}
           <Link href="/profile/appearance">Colors</Link>
           {" · "}
+          <Link href="/settings">Settings</Link>
+          {" · "}
           <Link href="/profile/security">Sign-in security</Link>
         </p>
         <h1 className="brand-title" style={{ fontSize: 22, marginTop: 8 }}>

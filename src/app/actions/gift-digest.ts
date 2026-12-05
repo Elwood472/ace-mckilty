@@ -71,6 +71,7 @@ export async function saveDigestPrefsAction(
       birthdayLeadDays: Math.trunc(birthdayLeadDays),
       christmasWindow,
     });
+    revalidatePath("/settings");
     revalidatePath("/dashboard");
     return result;
   } catch (e) {
