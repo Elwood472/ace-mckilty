@@ -15,10 +15,8 @@ import {
  *
  * Local (no DATABASE_URL, non-production): Cloudflare always-pass test keys
  * are used so signup/login work without real Turnstile. Math+PoW remains only
- * as a local last resort if those test keys are somehow unavailable.
- *
- * Optional CAPTCHA_HMAC_SECRET / CSRF_SECRET override the math HMAC key when
- * the local math path is used.
+ * as a local last resort if those test keys are somehow unavailable; the math
+ * HMAC key comes from a process-lifetime or DB-backed secret (no app env).
  */
 
 import { hasDatabaseUrl, isHostedOrProduction } from "@/lib/hosted";
@@ -42,12 +40,6 @@ let runtimeSecret: Buffer | null = null;
 let dbSecretCache: Buffer | null = null;
 
 async function hmacSecretBytes(): Promise<Buffer> {
-  const fromEnv =
-    process.env.CAPTCHA_HMAC_SECRET?.trim() ||
-    process.env.CSRF_SECRET?.trim() ||
-    process.env.TURNSTILE_SECRET_KEY?.trim();
-  if (fromEnv) return Buffer.from(fromEnv, "utf8");
-
   // Local PGlite: process-lifetime key is fine (single process).
   if (!hasDatabaseUrl()) {
     if (!runtimeSecret) {

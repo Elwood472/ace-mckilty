@@ -31,10 +31,10 @@ function bearerMatches(expected: string, provided: string): boolean {
 }
 
 /**
- * Optional external cron endpoint.
- * Authorization: Authorization: Bearer <DIGEST_CRON_SECRET>
- * (or CRON_SECRET). Without a configured secret, the route refuses all callers.
- * Digests also run opportunistically when someone opens Home.
+ * Optional external cron endpoint (not required for normal digests).
+ * Digests run opportunistically when someone opens Home / Dashboard.
+ * If you bind DIGEST_CRON_SECRET (or CRON_SECRET), callers may POST with
+ * Authorization: Bearer <secret>. Without a secret, this route returns 503.
  */
 export async function POST(request: Request) {
   const expected =
