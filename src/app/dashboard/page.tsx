@@ -138,7 +138,7 @@ export default async function DashboardPage() {
           <>
             <table
               className="legacy-table desktop-only"
-              style={{ maxWidth: 720 }}
+              style={{ maxWidth: 860 }}
             >
               <thead>
                 <tr>
