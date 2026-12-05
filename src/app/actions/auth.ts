@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { z } from "zod";
 import { sql } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/password";
@@ -34,7 +35,23 @@ function formString(fd: FormData, key: string): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-export type AuthState = { error?: string; ok?: string };
+export type AuthState = { error?: string; ok?: string; email?: string };
+
+function authSoftFail(e: unknown, fallback: string): AuthState {
+  const msg = e instanceof Error ? e.message : String(e);
+  console.error("[auth] soft-fail", msg, e);
+  if (
+    /timeout|ECONN|SSL|tls|self-signed|migrations|does not exist|enotfound|connection/i.test(
+      msg,
+    )
+  ) {
+    return {
+      error:
+        "Sign-in is temporarily unavailable (database). Try again in a minute.",
+    };
+  }
+  return { error: fallback };
+}
 
 export async function signUp(
   _prev: AuthState,
@@ -140,8 +157,8 @@ export async function signUp(
       await setStubVerifyUrl(mailed.stubVerifyUrl);
     }
   } catch (e) {
-    console.error("[auth] signUp failed", e);
-    return { error: "Could not create account. Try again in a moment." };
+    if (isRedirectError(e)) throw e;
+    return authSoftFail(e, "Could not create account. Try again in a moment.");
   }
 
   if (userId) redirect("/signup/check-email");
@@ -158,28 +175,28 @@ export async function signIn(
     return { error: "Invalid request. Refresh and try again." };
   }
 
+  const email = formString(formData, "email").toLowerCase();
   let nextPath = "/dashboard";
-  let ok = false;
   let needsTwoFactor = false;
   let needsTwoFactorSetup = false;
+  let needsEmailVerify = false;
   try {
     const ip = await getClientIp();
     // Always require a human check on login (same bar as signup / reset).
     const human = await assertHuman(formData, ip);
-    if (!human.ok) return { error: human.error };
+    if (!human.ok) return { error: human.error, email };
 
-    const email = formString(formData, "email").toLowerCase();
     const password = formString(formData, "password");
     const parsed = credentials.safeParse({ email, password });
     if (!parsed.success) {
-      return { error: "Enter a valid email and password." };
+      return { error: "Enter a valid email and password.", email };
     }
 
     // Rate-limit by IP (and IP+email), never by email alone — otherwise an
     // attacker who knows an address can lock the real owner out.
     // Missing IP fails closed (no shared "unknown" bucket).
     if (!ip) {
-      return { error: "Too many attempts. Try again later." };
+      return { error: "Too many attempts. Try again later.", email };
     }
     const failKey = signInFailKey(ip);
     if (
@@ -188,7 +205,7 @@ export async function signIn(
         windowMs: 15 * 60 * 1000,
       }))
     ) {
-      return { error: "Too many attempts. Try again later." };
+      return { error: "Too many attempts. Try again later.", email };
     }
     if (
       !(await checkRateLimit(`signin-ip-email:${ip}:${email}`, {
@@ -196,12 +213,12 @@ export async function signIn(
         windowMs: 15 * 60 * 1000,
       }))
     ) {
-      return { error: "Too many attempts. Try again later." };
+      return { error: "Too many attempts. Try again later.", email };
     }
 
     const rows = await sql<{
       id: string;
-      password_hash: string;
+      password_hash: string | null;
       email_verified_at: string | null;
     }>(
       `select id, password_hash,
@@ -210,9 +227,19 @@ export async function signIn(
       [email],
     );
     const user = rows[0];
-    if (!user || !(await verifyPassword(password, user.password_hash))) {
+    let passwordOk = false;
+    try {
+      passwordOk = !!(
+        user?.password_hash &&
+        (await verifyPassword(password, user.password_hash))
+      );
+    } catch (e) {
+      console.error("[auth] verifyPassword failed", e);
+      passwordOk = false;
+    }
+    if (!user || !passwordOk) {
       await bumpCounter(failKey, SIGNIN_FAIL_WINDOW);
-      return { error: "Email or password is incorrect." };
+      return { error: "Email or password is incorrect.", email };
     }
 
     if (!user.email_verified_at) {
@@ -223,64 +250,56 @@ export async function signIn(
           error:
             mailed.error ||
             "Could not send confirmation email. Try again later.",
+          email,
         };
       }
       if (mailed.stubVerifyUrl) {
         await setStubVerifyUrl(mailed.stubVerifyUrl);
       }
-      redirect("/signup/check-email");
-    }
-
-    await clearRateLimit(failKey);
-    nextPath = safeInternalPath(formString(formData, "next"));
-
-    const {
-      getUserTwoFactor,
-      startLoginTwoFactor,
-      userNeedsTwoFactor,
-    } = await import("@/lib/two-factor");
-    const flags = await getUserTwoFactor(user.id);
-    if (flags && userNeedsTwoFactor(flags)) {
-      const emailRow = await sql<{ email: string }>(
-        "select email from users where id = $1",
-        [user.id],
-      );
-      await startLoginTwoFactor({
-        userId: user.id,
-        nextPath,
-        email: emailRow[0]?.email ?? email,
-        flags,
-      });
-      needsTwoFactor = true;
+      needsEmailVerify = true;
     } else {
-      // Password ok but no 2FA enrolled yet — session then mandatory setup.
-      await createSession(user.id);
-      const named = await sql<{ display_name: string }>(
-        "select display_name from users where id = $1",
-        [user.id],
-      );
-      const { ensurePersonalList } = await import("@/lib/lists");
-      await ensurePersonalList(user.id, named[0]?.display_name ?? "My");
-      needsTwoFactorSetup = true;
+      await clearRateLimit(failKey);
+      nextPath = safeInternalPath(formString(formData, "next"));
+
+      const {
+        getUserTwoFactor,
+        startLoginTwoFactor,
+        userNeedsTwoFactor,
+      } = await import("@/lib/two-factor");
+      const flags = await getUserTwoFactor(user.id);
+      if (flags && userNeedsTwoFactor(flags)) {
+        const emailRow = await sql<{ email: string }>(
+          "select email from users where id = $1",
+          [user.id],
+        );
+        await startLoginTwoFactor({
+          userId: user.id,
+          nextPath,
+          email: emailRow[0]?.email ?? email,
+          flags,
+        });
+        needsTwoFactor = true;
+      } else {
+        // Password ok but no 2FA enrolled yet — session then mandatory setup.
+        await createSession(user.id);
+        const named = await sql<{ display_name: string }>(
+          "select display_name from users where id = $1",
+          [user.id],
+        );
+        const { ensurePersonalList } = await import("@/lib/lists");
+        await ensurePersonalList(user.id, named[0]?.display_name ?? "My");
+        needsTwoFactorSetup = true;
+      }
     }
   } catch (e) {
-    if (
-      e &&
-      typeof e === "object" &&
-      "digest" in e &&
-      typeof (e as { digest?: string }).digest === "string" &&
-      (e as { digest: string }).digest.startsWith("NEXT_REDIRECT")
-    ) {
-      throw e;
-    }
-    console.error("[auth] signIn failed", e);
-    return { error: "Could not sign in. Try again in a moment." };
+    if (isRedirectError(e)) throw e;
+    return { ...authSoftFail(e, "Could not sign in. Try again in a moment."), email };
   }
 
+  if (needsEmailVerify) redirect("/signup/check-email");
   if (needsTwoFactor) redirect("/login/verify");
   if (needsTwoFactorSetup) redirect("/profile/security?setup=1");
-  if (ok) redirect(nextPath);
-  return { error: "Could not sign in. Try again in a moment." };
+  return { error: "Could not sign in. Try again in a moment.", email };
 }
 
 /**
@@ -394,17 +413,8 @@ export async function resendSignupVerificationAction(
       redirectSent = true;
     }
   } catch (e) {
-    if (
-      e &&
-      typeof e === "object" &&
-      "digest" in e &&
-      typeof (e as { digest?: string }).digest === "string" &&
-      (e as { digest: string }).digest.startsWith("NEXT_REDIRECT")
-    ) {
-      throw e;
-    }
-    console.error("[auth] resend verification failed", e);
-    return { error: "Could not send email. Try again in a moment." };
+    if (isRedirectError(e)) throw e;
+    return authSoftFail(e, "Could not send email. Try again in a moment.");
   }
 
   // Drop ?error=1 so the expired-link banner does not stick after a resend.

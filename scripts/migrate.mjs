@@ -10,7 +10,17 @@ if (url === "" || files.length === 0) {
   process.exit(0);
 }
 const conn = process.env.DATABASE_URL_UNPOOLED?.trim() || url;
-const client = new pg.Client({ connectionString: conn });
+const local =
+  /localhost|127\.0\.0\.1/i.test(conn) || /[?&]sslmode=disable\b/i.test(conn);
+let connectionString = conn;
+if (!local && !/[?&]sslmode=/i.test(connectionString)) {
+  const sep = connectionString.includes("?") ? "&" : "?";
+  connectionString = `${connectionString}${sep}sslmode=require`;
+}
+const client = new pg.Client({
+  connectionString,
+  ...(local ? {} : { ssl: { rejectUnauthorized: true } }),
+});
 await client.connect();
 try {
   await client.query("set lock_timeout = '60s'");

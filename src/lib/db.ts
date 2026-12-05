@@ -1,11 +1,14 @@
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { ensurePasswordBootstrap } from "@/lib/password-bootstrap";
 import { ensureOperatorGrants } from "@/lib/operator-bootstrap";
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 const DB_HARD_TIMEOUT_MS = 10_000;
+/** First-boot schema apply can exceed the normal query budget. */
+const DB_MIGRATE_TIMEOUT_MS = 120_000;
 let pool: pg.Pool | undefined;
 
 type SqlFn = <T = Record<string, unknown>>(
@@ -27,32 +30,82 @@ const globalForDb = globalThis as unknown as {
   __giftRegistryPgReady?: Promise<void>;
 };
 
-function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+function withTimeout<T>(
+  promise: Promise<T>,
+  label: string,
+  ms: number = DB_HARD_TIMEOUT_MS,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      reject(new Error(`${label} timed out after ${DB_HARD_TIMEOUT_MS}ms`));
-    }, DB_HARD_TIMEOUT_MS);
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
   });
   return Promise.race([promise, timeout]).finally(() => {
     if (timer) clearTimeout(timer);
   });
 }
 
-function createPool(): pg.Pool {
-  // Use DATABASE_URL exactly as the host provides it (including sslmode).
-  return new pg.Pool({
-    connectionString: databaseUrl,
+function isLocalPostgresUrl(url: string): boolean {
+  return (
+    /localhost|127\.0\.0\.1/i.test(url) || /[?&]sslmode=disable\b/i.test(url)
+  );
+}
+
+/**
+ * Hosted Cursor/Neon Postgres expects TLS. Keep any sslmode the platform
+ * already set; otherwise require TLS with certificate verification.
+ */
+function postgresPoolConfig(): pg.PoolConfig {
+  const local = isLocalPostgresUrl(databaseUrl);
+  let connectionString = databaseUrl;
+  if (!local && !/[?&]sslmode=/i.test(connectionString)) {
+    const sep = connectionString.includes("?") ? "&" : "?";
+    connectionString = `${connectionString}${sep}sslmode=require`;
+  }
+  return {
+    connectionString,
     max: 5,
     connectionTimeoutMillis: DB_HARD_TIMEOUT_MS,
     idleTimeoutMillis: 30_000,
-  });
+    ...(local ? {} : { ssl: { rejectUnauthorized: true } }),
+  };
+}
+
+function createPool(): pg.Pool {
+  return new pg.Pool(postgresPoolConfig());
 }
 
 async function getPool(): Promise<pg.Pool> {
   pool ??= createPool();
-  await withTimeout(ensurePostgresMigrations(pool), "postgres migrations");
+  await withTimeout(
+    ensurePostgresMigrations(pool),
+    "postgres migrations",
+    DB_MIGRATE_TIMEOUT_MS,
+  );
   return pool;
+}
+
+async function migrationDirs(): Promise<string[]> {
+  const candidates = [
+    path.join(process.cwd(), "migrations"),
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "..",
+      "migrations",
+    ),
+  ];
+  const found: string[] = [];
+  for (const dir of candidates) {
+    try {
+      const files = await readdir(dir);
+      if (files.some((f) => f.endsWith(".sql"))) found.push(dir);
+    } catch {
+      // missing
+    }
+  }
+  return found;
 }
 
 /** Apply SQL migrations once per process (same tracking as scripts/migrate.mjs). */
@@ -61,8 +114,9 @@ async function ensurePostgresMigrations(db: pg.Pool): Promise<void> {
     globalForDb.__giftRegistryPgReady = (async () => {
       const client = await db.connect();
       try {
-        await client.query("set statement_timeout = '8s'");
-        await client.query("set lock_timeout = '8s'");
+        // Migration apply needs headroom; tighten again for ordinary queries.
+        await client.query("set statement_timeout = '60s'");
+        await client.query("set lock_timeout = '30s'");
         // Serialize first-boot migrations across concurrent login/signup workers.
         await client.query("select pg_advisory_lock(7272741)");
         try {
@@ -84,28 +138,41 @@ async function ensurePostgresMigrations(db: pg.Pool): Promise<void> {
               )
             ).rows.map((r) => r.name),
           );
-          const dir = path.join(process.cwd(), "migrations");
-          const files = (await readdir(dir).catch(() => []))
-            .filter((f) => f.endsWith(".sql"))
-            .sort();
-          for (const file of files) {
-            if (done.has(file)) continue;
-            await client.query("begin");
-            try {
-              await client.query(await readFile(path.join(dir, file), "utf8"));
-              await client.query(
-                "insert into schema_migrations (name) values ($1)",
-                [file],
-              );
-              await client.query("commit");
-              console.info(`[db] applied migration ${file}`);
-            } catch (error) {
-              await client.query("rollback");
-              throw error;
+          const dirs = await migrationDirs();
+          const seen = new Set<string>();
+          let applied = 0;
+          for (const dir of dirs) {
+            const files = (await readdir(dir))
+              .filter((f) => f.endsWith(".sql"))
+              .sort();
+            for (const file of files) {
+              if (done.has(file) || seen.has(file)) continue;
+              seen.add(file);
+              await client.query("begin");
+              try {
+                await client.query(await readFile(path.join(dir, file), "utf8"));
+                await client.query(
+                  "insert into schema_migrations (name) values ($1)",
+                  [file],
+                );
+                await client.query("commit");
+                applied += 1;
+                console.info(`[db] applied migration ${file}`);
+              } catch (error) {
+                await client.query("rollback");
+                throw error;
+              }
             }
           }
-          if (files.length === 0 && done.size === 0) {
-            console.warn("[db] no migration files found at", dir);
+          if (seen.size === 0 && done.size === 0) {
+            console.warn(
+              "[db] no migration files found; checked",
+              candidatesForLog(),
+            );
+          } else if (applied === 0) {
+            console.info(
+              `[db] migrations up to date (${done.size} already applied)`,
+            );
           }
           try {
             await ensurePasswordBootstrap(client);
@@ -129,6 +196,18 @@ async function ensurePostgresMigrations(db: pg.Pool): Promise<void> {
     });
   }
   await globalForDb.__giftRegistryPgReady;
+}
+
+function candidatesForLog(): string[] {
+  return [
+    path.join(process.cwd(), "migrations"),
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "..",
+      "migrations",
+    ),
+  ];
 }
 
 export async function sql<T = Record<string, unknown>>(

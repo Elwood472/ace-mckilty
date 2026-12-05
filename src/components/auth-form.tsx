@@ -143,13 +143,15 @@ export function AuthForm({
         <label className="label" htmlFor="email">
           Email
         </label>
-        <input
+          <input
           id="email"
           name="email"
           type="email"
           className="field"
           required
           autoComplete="email"
+          defaultValue={state.email ?? ""}
+          key={`email-${state.email ?? ""}-${state.error ?? ""}`}
         />
       </div>
       <div style={{ marginBottom: 12 }}>
