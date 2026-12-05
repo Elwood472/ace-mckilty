@@ -1,8 +1,4 @@
-import {
-  firecrawlConfigured,
-  pickFirecrawlVariant,
-  scrapeProductWithFirecrawl,
-} from "./firecrawl";
+import { browserlessConfigured, smartScrapeHtml } from "./browserless";
 import { resolveSource } from "./source";
 import { assertPublicHttpUrl, fetchPublicHttp, safeExternalHref } from "./urls";
 
@@ -680,10 +676,61 @@ async function applyScrapedPrice(
   }
 }
 
+/** Fill title / image / price from HTML. Never fills notes. */
+async function fillFieldsFromHtml(
+  pageUrl: string,
+  html: string,
+  out: AutofillResult,
+  opts?: { skipRsc?: boolean; metaTitle?: string },
+): Promise<void> {
+  const ogTitle =
+    opts?.metaTitle ||
+    metaContent(html, "og:title") ||
+    metaContent(html, "twitter:title") ||
+    html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1];
+  if (ogTitle && !out.title) {
+    out.title = decodeEntities(ogTitle.trim()).slice(0, 200);
+  }
+
+  const ogImage =
+    metaContent(html, "og:image") || metaContent(html, "twitter:image");
+  if (ogImage && !out.imageUrl) {
+    try {
+      out.imageUrl =
+        safeExternalHref(new URL(ogImage, pageUrl).toString()) ?? undefined;
+    } catch {
+      out.imageUrl = safeExternalHref(ogImage) ?? undefined;
+    }
+  }
+
+  const slug = productSlugFromUrl(pageUrl);
+  const titleHint = out.title;
+  let host = "";
+  try {
+    host = new URL(pageUrl).hostname;
+  } catch {
+    host = "";
+  }
+
+  let scraped = priceForProduct(html, slug, titleHint) || null;
+  if (!scraped && (isAmazonHost(host) || looksLikeAmazonHtml(html))) {
+    scraped = scrapeAmazonBuyBoxPrice(html);
+  }
+  if (!scraped && slug && !opts?.skipRsc) {
+    const rsc = await fetchNextRscBody(pageUrl);
+    if (rsc) scraped = priceForProduct(rsc, slug, titleHint);
+  }
+  if (!scraped) scraped = scrapePrice(html, { slug, titleHint, host });
+
+  if (scraped && !out.price) {
+    await applyScrapedPrice(out, scraped);
+  }
+}
+
 /**
- * Prefer Firecrawl product scrape when FIRECRAWL_API_KEY is bound.
- * Falls back to direct HTML fetch for local/dev or when Firecrawl misses.
- * Never fills notes. Source/store comes from the URL brand domain.
+ * Prefer Browserless Smart Scrape when BROWSERLESS_API_TOKEN is bound
+ * (handles blocked storefronts via proxy/browser/captcha escalation).
+ * Falls back to direct HTML fetch. Never fills notes. Source from brand domain.
  */
 export async function autofillFromGiftUrl(url: string): Promise<AutofillResult> {
   const trimmed = url.trim();
@@ -704,40 +751,21 @@ export async function autofillFromGiftUrl(url: string): Promise<AutofillResult> 
   const source = resolveSource("", pageUrl);
   const out: AutofillResult = { source: source || undefined };
 
-  if (firecrawlConfigured()) {
-    const fc = await scrapeProductWithFirecrawl(pageUrl);
-    if (fc.ok) {
-      const product = fc.product;
-      const variant = pickFirecrawlVariant(product);
-      const title = (product.title || variant?.title || "").trim();
-      if (title) out.title = decodeEntities(title).slice(0, 200);
-
-      const imageRaw = variant?.images?.find((img) => img?.url?.trim())?.url;
-      if (imageRaw) {
-        try {
-          out.imageUrl =
-            safeExternalHref(new URL(imageRaw, pageUrl).toString()) ??
-            undefined;
-        } catch {
-          out.imageUrl = safeExternalHref(imageRaw) ?? undefined;
-        }
-      }
-
-      // Notes intentionally left empty (do not use product.description).
-
-      const amount = variant?.price?.amount;
-      if (typeof amount === "number" && Number.isFinite(amount) && amount >= 0) {
-        const scraped = moneyFromAmount(amount, variant?.price?.currency);
-        if (scraped) await applyScrapedPrice(out, scraped);
-      }
-
+  if (browserlessConfigured()) {
+    const bl = await smartScrapeHtml(pageUrl);
+    if (bl.ok) {
+      // Browserless already returned rendered HTML — skip our own RSC hop.
+      await fillFieldsFromHtml(pageUrl, bl.html, out, {
+        skipRsc: true,
+        metaTitle: bl.title,
+      });
       if (out.title || out.imageUrl || out.price) {
         return out;
       }
       out.warning =
-        "Firecrawl found the page but no title/image/price. Trying direct fetch…";
+        "Browserless fetched the page but no title/image/price. Trying direct fetch…";
     } else {
-      out.warning = `Firecrawl unavailable (${fc.error}). Trying direct fetch…`;
+      out.warning = `Browserless unavailable (${bl.error}). Trying direct fetch…`;
     }
   }
 
@@ -754,66 +782,20 @@ export async function autofillFromGiftUrl(url: string): Promise<AutofillResult> 
       out.warning = `Could not fetch page (HTTP ${res.status}). Fill fields manually.`;
       return out;
     }
-    // Cap HTML parse size to limit memory / CPU on crafted pages.
-    // Keep enough for Shopify `var meta` product JSON (often past 400KB).
     const html = (await res.text()).slice(0, 750_000);
-    const ogTitle =
-      metaContent(html, "og:title") ||
-      metaContent(html, "twitter:title") ||
-      html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1];
-    if (ogTitle && !out.title) {
-      out.title = decodeEntities(ogTitle.trim()).slice(0, 200);
-    }
-
-    const ogImage =
-      metaContent(html, "og:image") || metaContent(html, "twitter:image");
-    if (ogImage && !out.imageUrl) {
-      try {
-        out.imageUrl =
-          safeExternalHref(new URL(ogImage, pageUrl).toString()) ?? undefined;
-      } catch {
-        out.imageUrl = safeExternalHref(ogImage) ?? undefined;
-      }
-    }
-
-    // Notes are intentionally not filled from scraped description.
-
-    const slug = productSlugFromUrl(pageUrl);
-    const titleHint = out.title;
-    let host = "";
-    try {
-      host = new URL(pageUrl).hostname;
-    } catch {
-      host = "";
-    }
-    // Prefer slug-scoped structured price from HTML, then RSC flight data
-    // (many storefronts only embed the real SKU price in RSC), then HTML fallbacks
-    // (Amazon buy-box / one-time purchase before any naive $ scan).
-    let scraped =
-      priceForProduct(html, slug, titleHint) ||
-      null;
-    if (!scraped && (isAmazonHost(host) || looksLikeAmazonHtml(html))) {
-      scraped = scrapeAmazonBuyBoxPrice(html);
-    }
-    if (!scraped && slug) {
-      const rsc = await fetchNextRscBody(pageUrl);
-      if (rsc) scraped = priceForProduct(rsc, slug, titleHint);
-    }
-    if (!scraped) scraped = scrapePrice(html, { slug, titleHint, host });
-
-    const hadFirecrawlMiss = Boolean(
-      out.warning && /Firecrawl/i.test(out.warning),
+    const hadBrowserlessMiss = Boolean(
+      out.warning && /Browserless/i.test(out.warning),
     );
-    if (scraped && !out.price) {
-      await applyScrapedPrice(out, scraped);
-    }
+    await fillFieldsFromHtml(pageUrl, html, out);
 
     if (!out.title && !out.imageUrl && !out.price) {
-      out.warning = firecrawlConfigured()
-        ? "Could not auto-fill from Firecrawl or direct fetch. Edit fields manually."
-        : "Page fetched, but no title/image/price found. Edit fields manually. Bind FIRECRAWL_API_KEY for better results.";
-    } else if (hadFirecrawlMiss && !out.warning?.startsWith("Price converted")) {
-      // Direct fetch recovered fields — drop the interim Firecrawl miss note.
+      out.warning = browserlessConfigured()
+        ? "Could not auto-fill from Browserless or direct fetch. Edit fields manually."
+        : "Page fetched, but no title/image/price found. Edit fields manually. Bind BROWSERLESS_API_TOKEN for better results.";
+    } else if (
+      hadBrowserlessMiss &&
+      !out.warning?.startsWith("Price converted")
+    ) {
       delete out.warning;
     }
   } catch (err) {
@@ -822,7 +804,7 @@ export async function autofillFromGiftUrl(url: string): Promise<AutofillResult> 
       out.warning =
         "That URL is not allowed (use a public http(s) product page).";
     } else if (!out.title && !out.imageUrl && !out.price) {
-      out.warning = firecrawlConfigured()
+      out.warning = browserlessConfigured()
         ? "Could not auto-fill that URL. Store was inferred; fill the rest manually."
         : "Could not reach that URL from this environment. Store was inferred; fill the rest manually.";
     }
