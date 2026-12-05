@@ -22,7 +22,7 @@ import { CsrfField } from "@/components/csrf-field";
 import { Flash } from "@/components/flash";
 import type { ItemView, SortDir, SortKey } from "@/lib/types";
 import { NEW_GIFT_DAYS } from "@/lib/new-gift";
-import { safeExternalHref } from "@/lib/url-safety";
+import { safeExternalHref, shopperProductHref } from "@/lib/url-safety";
 
 const initial: ActionState = {};
 
@@ -247,7 +247,8 @@ function ItemTitle({
   item: ItemView;
   canEdit: boolean;
 }) {
-  const href = safeExternalHref(item.url);
+  // Display/outbound only — stored item.url stays as entered.
+  const href = shopperProductHref(item.url);
   return (
     <>
       <p className="gift-card-title font-semibold text-ink">

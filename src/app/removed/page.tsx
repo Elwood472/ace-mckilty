@@ -5,7 +5,7 @@ import { ensureCsrfToken } from "@/lib/csrf";
 import { sql } from "@/lib/db";
 import { requireAppUser } from "@/lib/session";
 import { formatMdY } from "@/lib/dates";
-import { safeExternalHref } from "@/lib/url-safety";
+import { shopperProductHref } from "@/lib/url-safety";
 import { RemovedActions } from "./removed-actions";
 
 export default async function RemovedPage() {
@@ -76,33 +76,36 @@ export default async function RemovedPage() {
                 <td colSpan={6}>No removed gifts.</td>
               </tr>
             ) : (
-              rows.map((r) => (
-                <tr key={r.id}>
-                  <td className="group-name">{r.category || "—"}</td>
-                  <td>{r.deleted_at ? formatMdY(r.deleted_at) : ""}</td>
-                  <td>
-                    {safeExternalHref(r.url) ? (
-                      <a
-                        href={safeExternalHref(r.url)!}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {r.title}
-                      </a>
-                    ) : (
-                      r.title
-                    )}
-                    <div style={{ color: "#333" }}>{r.list_title}</div>
-                  </td>
-                  <td align="right">
-                    {r.price != null ? `$${Number(r.price).toFixed(2)}` : ""}
-                  </td>
-                  <td>{r.notes}</td>
-                  <td>
-                    <RemovedActions csrf={csrf} itemId={r.id} />
-                  </td>
-                </tr>
-              ))
+              rows.map((r) => {
+                const productHref = shopperProductHref(r.url);
+                return (
+                  <tr key={r.id}>
+                    <td className="group-name">{r.category || "—"}</td>
+                    <td>{r.deleted_at ? formatMdY(r.deleted_at) : ""}</td>
+                    <td>
+                      {productHref ? (
+                        <a
+                          href={productHref}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {r.title}
+                        </a>
+                      ) : (
+                        r.title
+                      )}
+                      <div style={{ color: "#333" }}>{r.list_title}</div>
+                    </td>
+                    <td align="right">
+                      {r.price != null ? `$${Number(r.price).toFixed(2)}` : ""}
+                    </td>
+                    <td>{r.notes}</td>
+                    <td>
+                      <RemovedActions csrf={csrf} itemId={r.id} />
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

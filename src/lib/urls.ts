@@ -7,9 +7,14 @@ import { isIP } from "node:net";
 import type { IncomingMessage } from "node:http";
 
 export {
+  AMAZON_ASSOCIATES_TAG,
+  isAmazonProductHost,
+  isAmazonShortLinkHost,
   normalizeStoredHttpUrl,
   safeExternalHref,
   safeInternalPath,
+  shopperProductHref,
+  withAmazonAssociatesTag,
 } from "./url-safety";
 
 const BLOCKED_HOSTNAMES = new Set([
