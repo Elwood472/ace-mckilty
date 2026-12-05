@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 /**
  * Opaque readiness probe. On failure, a short `code` only (config|connect|
  * migrate|query) — no schema counts, env values, or raw error text.
- * `config` may include hint empty|missing when DATABASE_URL is absent.
+ * `config` may include hint empty|missing|present when URL lookup fails.
  */
 export async function GET() {
   try {
