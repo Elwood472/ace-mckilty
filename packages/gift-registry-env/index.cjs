@@ -3,12 +3,16 @@
 /**
  * Unbundled CommonJS env reader (serverExternalPackages).
  *
- * Next/Turbopack often replaces `process.env` with a build-time snapshot that
- * omits DATABASE_URL (injected for migrate / runtime by the host). On Linux
- * we also read `/proc/self/environ` so the real OS environment wins.
+ * Order:
+ * 1) /proc/self/environ (real OS env — bypasses Next's process.env snapshot)
+ * 2) process.env
+ * 3) build-time file written by scripts/persist-runtime-db-url.mjs
+ *    (hosted builds inject DATABASE_URL for migrate but not always for
+ *    the Next server process)
  */
 
 var procEnvironCache = null;
+var fileUrlCache = undefined;
 
 function readProcEnviron() {
   if (procEnvironCache) return procEnvironCache;
@@ -25,7 +29,7 @@ function readProcEnviron() {
       map[line.slice(0, eq)] = line.slice(eq + 1);
     }
   } catch (_err) {
-    // Non-Linux or restricted — fall through to process.env only.
+    // Non-Linux or restricted
   }
   procEnvironCache = map;
   return map;
@@ -52,6 +56,38 @@ function lookLikePostgresUrl(value) {
   return typeof value === "string" && /^postgres(ql)?:\/\//i.test(value.trim());
 }
 
+function readPersistedDatabaseUrl() {
+  if (fileUrlCache !== undefined) return fileUrlCache;
+  fileUrlCache = "";
+  try {
+    var fs = require("fs");
+    var path = require("path");
+    var cwd = process.cwd();
+    var candidates = [
+      path.join(cwd, ".next", "gift-registry-database-url"),
+      path.join(cwd, ".data", "runtime-database-url"),
+      // Standalone / nested server cwd fallbacks
+      path.join(cwd, "..", ".next", "gift-registry-database-url"),
+      path.join(cwd, "..", "..", ".next", "gift-registry-database-url"),
+    ];
+    for (var i = 0; i < candidates.length; i++) {
+      try {
+        if (!fs.existsSync(candidates[i])) continue;
+        var raw = fs.readFileSync(candidates[i], "utf8").trim();
+        if (lookLikePostgresUrl(raw)) {
+          fileUrlCache = raw;
+          return fileUrlCache;
+        }
+      } catch (_err) {
+        // try next candidate
+      }
+    }
+  } catch (_err2) {
+    // ignore
+  }
+  return fileUrlCache;
+}
+
 function databaseUrl() {
   var named =
     read("DATABASE_URL") ||
@@ -61,7 +97,6 @@ function databaseUrl() {
     "";
   if (named) return named;
 
-  // Last resort: any OS/env value that is a postgres URL (unknown key name).
   try {
     var proc = readProcEnviron();
     var procKeys = Object.keys(proc);
@@ -82,7 +117,8 @@ function databaseUrl() {
   } catch (_err4) {
     // ignore
   }
-  return "";
+
+  return readPersistedDatabaseUrl() || "";
 }
 
 function envKeyCount() {
@@ -100,7 +136,16 @@ function envKeyCount() {
 }
 
 function has(name) {
-  return read(name) !== "";
+  if (read(name) !== "") return true;
+  if (
+    (name === "DATABASE_URL" ||
+      name === "POSTGRES_URL" ||
+      name === "DATABASE_URL_UNPOOLED") &&
+    readPersistedDatabaseUrl()
+  ) {
+    return true;
+  }
+  return false;
 }
 
 module.exports = {

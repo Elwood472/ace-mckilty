@@ -41,6 +41,7 @@ const BLOCKED_PREFIXES = [
   "/node_modules",
   "/.git",
   "/.data",
+  "/.next",
 ];
 
 const BLOCKED_EXACT = new Set([

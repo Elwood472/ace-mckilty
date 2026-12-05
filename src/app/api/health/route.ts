@@ -18,11 +18,9 @@ export async function GET() {
     const code = classifyDbError(error);
     if (code === "config") {
       const hint = databaseConfigHint();
+      // hint only: empty | missing | present — never log env values.
       console.error("[health] database config hint", hint);
-      return NextResponse.json(
-        { ok: false, code, hint },
-        { status: 503 },
-      );
+      return NextResponse.json({ ok: false, code, hint }, { status: 503 });
     }
     return NextResponse.json({ ok: false, code }, { status: 503 });
   }
