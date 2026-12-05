@@ -1,3 +1,8 @@
+import {
+  firecrawlConfigured,
+  pickFirecrawlVariant,
+  scrapeProductWithFirecrawl,
+} from "./firecrawl";
 import { resolveSource } from "./source";
 import { assertPublicHttpUrl, fetchPublicHttp, safeExternalHref } from "./urls";
 
@@ -661,6 +666,25 @@ async function fetchNextRscBody(pageUrl: string): Promise<string> {
   }
 }
 
+async function applyScrapedPrice(
+  out: AutofillResult,
+  scraped: ScrapedPrice,
+): Promise<void> {
+  if (scraped.clearlyForeign) {
+    const usd = await toUsd(scraped.amount, scraped.currency);
+    out.price = usd.toFixed(2);
+    out.warning = `Price converted to USD from ${scraped.currency}.`;
+  } else {
+    // Bare number / $ / USD — use as-is (assumed USD)
+    out.price = scraped.amount.toFixed(2);
+  }
+}
+
+/**
+ * Prefer Firecrawl product scrape when FIRECRAWL_API_KEY is bound.
+ * Falls back to direct HTML fetch for local/dev or when Firecrawl misses.
+ * Never fills notes. Source/store comes from the URL brand domain.
+ */
 export async function autofillFromGiftUrl(url: string): Promise<AutofillResult> {
   const trimmed = url.trim();
   if (!/^https?:\/\//i.test(trimmed)) {
@@ -679,6 +703,43 @@ export async function autofillFromGiftUrl(url: string): Promise<AutofillResult> 
 
   const source = resolveSource("", pageUrl);
   const out: AutofillResult = { source: source || undefined };
+
+  if (firecrawlConfigured()) {
+    const fc = await scrapeProductWithFirecrawl(pageUrl);
+    if (fc.ok) {
+      const product = fc.product;
+      const variant = pickFirecrawlVariant(product);
+      const title = (product.title || variant?.title || "").trim();
+      if (title) out.title = decodeEntities(title).slice(0, 200);
+
+      const imageRaw = variant?.images?.find((img) => img?.url?.trim())?.url;
+      if (imageRaw) {
+        try {
+          out.imageUrl =
+            safeExternalHref(new URL(imageRaw, pageUrl).toString()) ??
+            undefined;
+        } catch {
+          out.imageUrl = safeExternalHref(imageRaw) ?? undefined;
+        }
+      }
+
+      // Notes intentionally left empty (do not use product.description).
+
+      const amount = variant?.price?.amount;
+      if (typeof amount === "number" && Number.isFinite(amount) && amount >= 0) {
+        const scraped = moneyFromAmount(amount, variant?.price?.currency);
+        if (scraped) await applyScrapedPrice(out, scraped);
+      }
+
+      if (out.title || out.imageUrl || out.price) {
+        return out;
+      }
+      out.warning =
+        "Firecrawl found the page but no title/image/price. Trying direct fetch…";
+    } else {
+      out.warning = `Firecrawl unavailable (${fc.error}). Trying direct fetch…`;
+    }
+  }
 
   try {
     const res = await fetchPublicHttp(pageUrl, {
@@ -700,13 +761,16 @@ export async function autofillFromGiftUrl(url: string): Promise<AutofillResult> 
       metaContent(html, "og:title") ||
       metaContent(html, "twitter:title") ||
       html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1];
-    if (ogTitle) out.title = decodeEntities(ogTitle.trim()).slice(0, 200);
+    if (ogTitle && !out.title) {
+      out.title = decodeEntities(ogTitle.trim()).slice(0, 200);
+    }
 
     const ogImage =
       metaContent(html, "og:image") || metaContent(html, "twitter:image");
-    if (ogImage) {
+    if (ogImage && !out.imageUrl) {
       try {
-        out.imageUrl = safeExternalHref(new URL(ogImage, pageUrl).toString()) ?? undefined;
+        out.imageUrl =
+          safeExternalHref(new URL(ogImage, pageUrl).toString()) ?? undefined;
       } catch {
         out.imageUrl = safeExternalHref(ogImage) ?? undefined;
       }
@@ -737,29 +801,30 @@ export async function autofillFromGiftUrl(url: string): Promise<AutofillResult> 
     }
     if (!scraped) scraped = scrapePrice(html, { slug, titleHint, host });
 
-    if (scraped) {
-      if (scraped.clearlyForeign) {
-        const usd = await toUsd(scraped.amount, scraped.currency);
-        out.price = usd.toFixed(2);
-        out.warning = `Price converted to USD from ${scraped.currency}.`;
-      } else {
-        // Bare number / $ / USD — use as-is (assumed USD)
-        out.price = scraped.amount.toFixed(2);
-      }
+    const hadFirecrawlMiss = Boolean(
+      out.warning && /Firecrawl/i.test(out.warning),
+    );
+    if (scraped && !out.price) {
+      await applyScrapedPrice(out, scraped);
     }
 
     if (!out.title && !out.imageUrl && !out.price) {
-      out.warning =
-        "Page fetched, but no title/image/price found. Edit fields manually.";
+      out.warning = firecrawlConfigured()
+        ? "Could not auto-fill from Firecrawl or direct fetch. Edit fields manually."
+        : "Page fetched, but no title/image/price found. Edit fields manually. Bind FIRECRAWL_API_KEY for better results.";
+    } else if (hadFirecrawlMiss && !out.warning?.startsWith("Price converted")) {
+      // Direct fetch recovered fields — drop the interim Firecrawl miss note.
+      delete out.warning;
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     if (/not allowed|Invalid URL|Only http/i.test(msg)) {
       out.warning =
         "That URL is not allowed (use a public http(s) product page).";
-    } else {
-      out.warning =
-        "Could not reach that URL from this environment. Store was inferred; fill the rest manually.";
+    } else if (!out.title && !out.imageUrl && !out.price) {
+      out.warning = firecrawlConfigured()
+        ? "Could not auto-fill that URL. Store was inferred; fill the rest manually."
+        : "Could not reach that URL from this environment. Store was inferred; fill the rest manually.";
     }
   }
 
