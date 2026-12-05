@@ -12,6 +12,8 @@ import {
   deleteChallenge,
   emailTwoFactorAvailable,
   getActiveChallenge,
+  MAX_CHALLENGE_FAILED_ATTEMPTS,
+  recordFailedChallengeAttempt,
   resendLoginEmailCode,
   verifyLoginTwoFactorCode,
 } from "@/lib/two-factor";
@@ -56,9 +58,20 @@ export async function verifyTwoFactorLogin(
     if (!challenge) {
       return { error: "Sign-in expired. Start again from the login page." };
     }
+    if (challenge.failed_attempts >= MAX_CHALLENGE_FAILED_ATTEMPTS) {
+      await deleteChallenge(challenge.id);
+      return { error: "Sign-in expired. Start again from the login page." };
+    }
 
     const code = formString(formData, "code");
     if (!(await verifyLoginTwoFactorCode(challenge, code))) {
+      const { burned } = await recordFailedChallengeAttempt(challenge.id);
+      if (burned) {
+        return {
+          error:
+            "Too many incorrect codes. Start again from the login page.",
+        };
+      }
       return { error: "That code is incorrect or expired." };
     }
 

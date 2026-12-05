@@ -122,6 +122,9 @@ export async function startLoginTwoFactor(opts: {
   return stubDevCode ? { stubDevCode } : {};
 }
 
+/** Max wrong codes per challenge before the challenge is burned. */
+export const MAX_CHALLENGE_FAILED_ATTEMPTS = 5;
+
 export type ChallengeRow = {
   id: string;
   user_id: string;
@@ -129,6 +132,7 @@ export type ChallengeRow = {
   email_code_hash: string | null;
   email_sent_at: string | null;
   expires_at: string;
+  failed_attempts: number;
   totp_enabled: boolean;
   email_2fa_enabled: boolean;
   totp_secret: string | null;
@@ -144,6 +148,7 @@ export async function getActiveChallenge(): Promise<ChallengeRow | null> {
     `select c.id, c.user_id, c.next_path, c.email_code_hash,
             c.email_sent_at::text as email_sent_at,
             c.expires_at::text as expires_at,
+            coalesce(c.failed_attempts, 0)::int as failed_attempts,
             u.totp_enabled, u.email_2fa_enabled, u.totp_secret,
             u.email, u.display_name
      from auth_challenges c
@@ -157,6 +162,32 @@ export async function getActiveChallenge(): Promise<ChallengeRow | null> {
 export async function deleteChallenge(id: string): Promise<void> {
   await sql("delete from auth_challenges where id = $1", [id]);
   await clearChallengeCookie();
+}
+
+/**
+ * Record a failed 2FA code. Burns the challenge after
+ * {@link MAX_CHALLENGE_FAILED_ATTEMPTS} wrong tries.
+ * Returns remaining attempts before burn (0 = burned).
+ */
+export async function recordFailedChallengeAttempt(
+  challengeId: string,
+): Promise<{ burned: boolean; remaining: number }> {
+  const rows = await sql<{ failed_attempts: number }>(
+    `update auth_challenges
+     set failed_attempts = coalesce(failed_attempts, 0) + 1
+     where id = $1 and expires_at > now()
+     returning failed_attempts`,
+    [challengeId],
+  );
+  const attempts = rows[0]?.failed_attempts ?? MAX_CHALLENGE_FAILED_ATTEMPTS;
+  if (attempts >= MAX_CHALLENGE_FAILED_ATTEMPTS) {
+    await deleteChallenge(challengeId);
+    return { burned: true, remaining: 0 };
+  }
+  return {
+    burned: false,
+    remaining: Math.max(0, MAX_CHALLENGE_FAILED_ATTEMPTS - attempts),
+  };
 }
 
 export async function verifyLoginTwoFactorCode(

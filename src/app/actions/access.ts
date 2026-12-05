@@ -90,13 +90,21 @@ export async function requestListAccessByEmail(
     gate.set("listId", listId);
     gate.set("ownerUserId", person.id);
     const result = await requestListAccess({}, gate);
-    if (result.error) return { error: result.error };
+    // Keep rate-limit / account-setup errors (about the requester, not the
+    // target). Everything else stays opaque so we never confirm the email.
+    if (result.error) {
+      const requesterFacing =
+        /too many|finish setting up|new accounts can send/i.test(result.error);
+      if (requesterFacing) return { error: result.error };
+      return { ok: opaqueOk };
+    }
     return { ok: opaqueOk };
   } catch (e) {
     if (e instanceof Error && e.message === "UNAUTHORIZED") {
       return { error: "Sign in required." };
     }
-    return { error: "Could not send that request." };
+    // Do not distinguish unknown failures by target account state.
+    return { ok: opaqueOk };
   }
 }
 
