@@ -33,6 +33,50 @@ function decodeEntities(s: string): string {
     .replace(/&nbsp;/g, " ");
 }
 
+/**
+ * Strip marketplace/store branding from scraped titles.
+ * e.g. "Amazon.com | ALTRA Men's … | Trail Running" → "ALTRA Men's … | Trail Running"
+ */
+export function cleanProductTitle(raw: string): string {
+  let t = decodeEntities(raw).replace(/\s+/g, " ").trim();
+  if (!t) return t;
+
+  // Leading "Amazon.com | …", "Amazon.com: …", "www.amazon.co.uk - …"
+  t = t.replace(
+    /^(?:www\.)?amazon\.[a-z.]+(?:\s*[|:–—-]\s*|\s*:\s*)/i,
+    "",
+  );
+  // Other storefront domains as a leading "shop.example.com |" crumb
+  t = t.replace(/^(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+\s*[|:–—]\s*/i, "");
+  // Bare "Amazon |" / "Amazon:" without a TLD
+  t = t.replace(/^amazon(?:\s*[|:–—-]\s*|\s*:\s*)/i, "");
+
+  return t.trim();
+}
+
+/** Prefer the on-page product heading over og:title (which often prepends the store). */
+function productHeadingFromHtml(html: string): string | undefined {
+  const patterns = [
+    new RegExp(
+      String.raw`id=["']productTitle["'][^>]*>\s*([^<]+?)\s*<`,
+      "i",
+    ),
+    new RegExp(
+      String.raw`id=["']title["'][^>]*>[\s\S]*?<span[^>]*>\s*([^<]+?)\s*<`,
+      "i",
+    ),
+    new RegExp(
+      String.raw`data-feature-name=["']title["'][^>]*>[\s\S]*?<span[^>]*>\s*([^<]+?)\s*<`,
+      "i",
+    ),
+  ];
+  for (const re of patterns) {
+    const m = html.match(re)?.[1];
+    if (m?.trim()) return m.trim();
+  }
+  return undefined;
+}
+
 /** Symbols / prefixes that clearly are NOT plain US dollars. */
 const CLEAR_FOREIGN_SYMBOL: Record<string, string> = {
   "£": "GBP",
@@ -683,13 +727,15 @@ async function fillFieldsFromHtml(
   out: AutofillResult,
   opts?: { skipRsc?: boolean; metaTitle?: string },
 ): Promise<void> {
-  const ogTitle =
+  const rawTitle =
+    productHeadingFromHtml(html) ||
     opts?.metaTitle ||
     metaContent(html, "og:title") ||
     metaContent(html, "twitter:title") ||
     html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1];
-  if (ogTitle && !out.title) {
-    out.title = decodeEntities(ogTitle.trim()).slice(0, 200);
+  if (rawTitle && !out.title) {
+    const cleaned = cleanProductTitle(rawTitle);
+    if (cleaned) out.title = cleaned.slice(0, 200);
   }
 
   const ogImage =
