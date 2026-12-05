@@ -270,14 +270,32 @@ async function collectDigestBlocks(opts: {
       continue;
     }
 
+    // Same visibility as the list UI for this subscriber: no restricted
+    // gifts unless they are an editor or listed on item_viewers; shoppers
+    // also honor display_date.
     const items = await sql<{ title: string; price: string | null }>(
-      `select title, price::text as price
-       from items
-       where list_id = $1
-         and deleted = false
-         and created_at >= $2::timestamptz
-       order by created_at asc`,
-      [person.list_id, opts.since],
+      `select i.title, i.price::text as price
+       from items i
+       join list_access a
+         on a.list_id = i.list_id and a.user_id = $3
+       where i.list_id = $1
+         and i.deleted = false
+         and i.created_at >= $2::timestamptz
+         and (
+           i.restricted = false
+           or a.role in ('editor', 'editor_shopper')
+           or exists (
+             select 1 from item_viewers v
+             where v.item_id = i.id and v.user_id = $3
+           )
+         )
+         and (
+           a.role in ('editor', 'editor_shopper')
+           or i.display_date is null
+           or i.display_date <= current_date
+         )
+       order by i.created_at asc`,
+      [person.list_id, opts.since, opts.subscriberId],
     );
     if (items.length === 0) continue;
     blocks.push({

@@ -1,4 +1,5 @@
 import "server-only";
+import { env as nodeEnv } from "node:process";
 
 /**
  * Browserless Smart Scrape for gift Auto-fill.
@@ -21,8 +22,18 @@ export type BrowserlessScrapeResult =
     }
   | { ok: false; error: string; status?: number };
 
+function browserlessToken(): string {
+  try {
+    const fromNode = nodeEnv.BROWSERLESS_API_TOKEN;
+    if (typeof fromNode === "string" && fromNode.trim()) return fromNode.trim();
+  } catch {
+    // ignore
+  }
+  return process.env["BROWSERLESS_API_TOKEN"]?.trim() ?? "";
+}
+
 export function browserlessConfigured(): boolean {
-  return Boolean(process.env.BROWSERLESS_API_TOKEN?.trim());
+  return Boolean(browserlessToken());
 }
 
 /**
@@ -32,18 +43,20 @@ export function browserlessConfigured(): boolean {
 export async function smartScrapeHtml(
   url: string,
 ): Promise<BrowserlessScrapeResult> {
-  const token = process.env.BROWSERLESS_API_TOKEN?.trim();
+  const token = browserlessToken();
   if (!token) {
     return { ok: false, error: "BROWSERLESS_API_TOKEN is not configured." };
   }
 
   try {
-    const endpoint = new URL(BROWSERLESS_SMART_SCRAPE);
-    endpoint.searchParams.set("token", token);
-
-    const res = await fetch(endpoint.toString(), {
+    // Pass token in Authorization — avoid putting secrets in the query string
+    // (logs, Referer, and intermediary URL histories).
+    const res = await fetch(BROWSERLESS_SMART_SCRAPE, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({
         url,
         formats: ["html"],
