@@ -98,23 +98,23 @@ function isLocalPostgresUrl(url: string): boolean {
 }
 
 /**
- * Hosted Cursor Postgres expects TLS. Prefer sslmode=require on the URL.
- * Do not require CA verification — managed proxies often use certs Node’s
- * default trust store rejects, which fails every query in ~100ms.
+ * Hosted Cursor Postgres expects TLS. Prefer sslmode=verify-full on the URL
+ * and verify server certificates in production/hosted. Local URLs
+ * (localhost / sslmode=disable) skip SSL so PGlite-adjacent dev stays easy.
  */
 function postgresPoolConfig(databaseUrl: string): pg.PoolConfig {
   const local = isLocalPostgresUrl(databaseUrl);
   let connectionString = databaseUrl;
   if (!local && !/[?&]sslmode=/i.test(connectionString)) {
     const sep = connectionString.includes("?") ? "&" : "?";
-    connectionString = `${connectionString}${sep}sslmode=require`;
+    connectionString = `${connectionString}${sep}sslmode=verify-full`;
   }
   return {
     connectionString,
     max: 5,
     connectionTimeoutMillis: DB_HARD_TIMEOUT_MS,
     idleTimeoutMillis: 30_000,
-    ...(local ? {} : { ssl: { rejectUnauthorized: false } }),
+    ...(local ? {} : { ssl: { rejectUnauthorized: true } }),
   };
 }
 

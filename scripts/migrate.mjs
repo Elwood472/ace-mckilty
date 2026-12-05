@@ -29,12 +29,12 @@ const local =
 let connectionString = conn;
 if (!local && !/[?&]sslmode=/i.test(connectionString)) {
   const sep = connectionString.includes("?") ? "&" : "?";
-  connectionString = `${connectionString}${sep}sslmode=require`;
+  connectionString = `${connectionString}${sep}sslmode=verify-full`;
 }
 const client = new pg.Client({
   connectionString,
-  // Encrypt via sslmode=require; skip CA verify for managed-proxy certs.
-    ...(local ? {} : { ssl: { rejectUnauthorized: false } }),
+  // Hosted: encrypt + verify server certs. Local skips SSL.
+  ...(local ? {} : { ssl: { rejectUnauthorized: true } }),
 });
 await client.connect();
 try {
