@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { CSSProperties } from "react";
 import { sql } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
@@ -12,6 +12,22 @@ export const metadata: Metadata = {
   },
   description:
     "Ace McKilty — shared home for Gift Registry, Walkabout Mini Golf links, and more.",
+  applicationName: "Ace McKilty",
+  appleWebApp: {
+    capable: true,
+    title: "Ace McKilty",
+    statusBarStyle: "default",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#000080",
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {

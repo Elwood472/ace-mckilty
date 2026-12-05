@@ -234,103 +234,51 @@ function SortHeader({
   );
 }
 
-export function ItemTable({
-  items,
-  canEdit,
-  editMode,
-  hidePurchases,
-  csrf,
-  listId,
-  sort,
-  dir,
-}: {
-  items: ItemView[];
-  /** Owner or shopper/editor in edit mode — show add/edit/remove. */
-  canEdit: boolean;
-  /** Shopper/editor in edit mode — keep mode when sorting. */
-  editMode?: boolean;
-  /** Owners — never show purchase / taken UI. */
-  hidePurchases: boolean;
-  csrf: string;
-  listId: string;
-  sort: SortKey;
-  dir: SortDir;
-}) {
-  if (items.length === 0) {
-    return (
-      <p className="p-6 text-muted">
-        No items match these filters
-        {canEdit ? (
-          <>
-            {" — "}
-            <Link href={`/lists/${listId}/add`}>add a gift</Link>.
-          </>
-        ) : (
-          "."
-        )}
-      </p>
-    );
-  }
+function itemQtyLabel(item: ItemView, hidePurchases: boolean): string {
+  if (item.quantity == null) return "Unlimited";
+  if (hidePurchases) return String(item.quantity);
+  return `${item.remaining ?? 0} left / ${item.quantity}`;
+}
 
+function ItemTitle({
+  item,
+  canEdit,
+}: {
+  item: ItemView;
+  canEdit: boolean;
+}) {
+  const href = safeExternalHref(item.url);
   return (
-    <div className="overflow-x-auto">
-      <table className="legacy-table" style={{ minWidth: 720 }}>
-        <thead>
-          <tr>
-            <th>
-              <SortHeader label="Item" col="title" sort={sort} dir={dir} listId={listId} editMode={editMode} />
-            </th>
-            <th>
-              <SortHeader label="Price" col="price" sort={sort} dir={dir} listId={listId} editMode={editMode} />
-            </th>
-            <th>Store</th>
-            <th>Qty</th>
-            <th>
-              <SortHeader
-                label="Show starting"
-                col="display_date"
-                sort={sort}
-                dir={dir}
-                listId={listId}
-                editMode={editMode}
-              />
-            </th>
-            <th>Added</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item, index) => {
-            const catLabel = item.category?.trim() || "Uncategorized";
-            const prevLabel =
-              index === 0
-                ? null
-                : items[index - 1].category?.trim() || "Uncategorized";
-            const showCategoryBreak = index === 0 || catLabel !== prevLabel;
-            return (
-              <Fragment key={item.id}>
-                {showCategoryBreak ? (
-                  <tr className="category-section">
-                    <td colSpan={7}>{catLabel}</td>
-                  </tr>
-                ) : null}
-                <ItemRow
-                  item={item}
-                  canEdit={canEdit}
-                  hidePurchases={hidePurchases}
-                  csrf={csrf}
-                  listId={listId}
-                />
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <p className="gift-card-title font-semibold text-ink">
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-pine underline-offset-2 hover:underline"
+          >
+            {item.title}
+          </a>
+        ) : (
+          item.title
+        )}
+        {item.is_new ? <span className="new-badge">New</span> : null}
+      </p>
+      {item.notes ? <p className="mt-1 text-muted">{item.notes}</p> : null}
+      {item.restricted ? (
+        <p className="mt-1 text-xs font-semibold text-restricted">
+          Restricted
+          {canEdit && item.viewer_names
+            ? ` · visible to ${item.viewer_names.join(", ") || "nobody yet"}`
+            : ""}
+        </p>
+      ) : null}
+    </>
   );
 }
 
-function ItemRow({
+function ItemActions({
   item,
   canEdit,
   hidePurchases,
@@ -356,90 +304,33 @@ function ItemRow({
     initial,
   );
 
-  const qtyLabel =
-    item.quantity == null
-      ? "Unlimited"
-      : hidePurchases
-        ? String(item.quantity)
-        : `${item.remaining ?? 0} left / ${item.quantity}`;
-
   return (
-    <tr
-      className={[
-        "row-hover border-b border-[rgba(20,53,44,0.08)] align-top",
-        item.restricted ? "restricted-cue" : "",
-        !hidePurchases && item.is_taken ? "taken-row" : "",
-      ].join(" ")}
-    >
-      <td className="px-4 py-3">
-        <div className="flex gap-3">
-          {safeExternalHref(item.image_url) ? (
-            <GiftThumb src={safeExternalHref(item.image_url)!} />
-          ) : null}
+    <div className="space-y-2">
+      {canEdit ? (
+        <div className="space-y-1">
           <div>
-            <p className="font-semibold text-ink">
-              {safeExternalHref(item.url) ? (
-                <a
-                  href={safeExternalHref(item.url)!}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-pine underline-offset-2 hover:underline"
-                >
-                  {item.title}
-                </a>
-              ) : (
-                item.title
-              )}
-              {item.is_new ? <span className="new-badge">New</span> : null}
-            </p>
-            {item.notes ? (
-              <p className="mt-1 text-muted">{item.notes}</p>
-            ) : null}
-            {item.restricted ? (
-              <p className="mt-1 text-xs font-semibold text-restricted">
-                Restricted
-                {canEdit && item.viewer_names
-                  ? ` · visible to ${item.viewer_names.join(", ") || "nobody yet"}`
-                  : ""}
-              </p>
-            ) : null}
+            <Link
+              href={`/lists/${listId}/items/${item.id}/edit`}
+              className="text-xs font-semibold text-pine underline-offset-2 hover:underline"
+            >
+              Edit
+            </Link>
           </div>
+          <form action={deleteAction}>
+            <CsrfField token={csrf} />
+            <input type="hidden" name="itemId" value={item.id} />
+            <button
+              type="submit"
+              className="text-xs font-semibold text-danger hover:underline"
+              disabled={deletePending}
+            >
+              Remove
+            </button>
+            <Flash error={deleteState.error} />
+          </form>
         </div>
-      </td>
-      <td className="px-4 py-3 text-right tabular-nums">
-        {item.price != null ? `$${Number(item.price).toFixed(2)}` : "—"}
-      </td>
-      <td className="px-4 py-3 text-muted">{item.source || "—"}</td>
-      <td className="px-4 py-3">{qtyLabel}</td>
-      <td className="px-4 py-3 text-muted">{item.display_date ?? "—"}</td>
-      <td className="px-4 py-3 text-muted tabular-nums">{item.added_date || "—"}</td>
-      <td className="px-4 py-3">
-        <div className="space-y-2">
-        {canEdit ? (
-          <div className="space-y-1">
-            <div>
-              <Link
-                href={`/lists/${listId}/items/${item.id}/edit`}
-                className="text-xs font-semibold text-pine underline-offset-2 hover:underline"
-              >
-                Edit
-              </Link>
-            </div>
-            <form action={deleteAction}>
-              <CsrfField token={csrf} />
-              <input type="hidden" name="itemId" value={item.id} />
-              <button
-                type="submit"
-                className="text-xs font-semibold text-danger hover:underline"
-                disabled={deletePending}
-              >
-                Remove
-              </button>
-              <Flash error={deleteState.error} />
-            </form>
-          </div>
-        ) : null}
-        {!hidePurchases ? (
+      ) : null}
+      {!hidePurchases ? (
         item.is_taken && !item.i_bought ? (
           <span className="taken-text">Purchased</span>
         ) : item.i_bought ? (
@@ -481,8 +372,263 @@ function ItemRow({
             </button>
             <Flash error={purchaseState.error} ok={purchaseState.ok} />
           </form>
-        ) ) : null}
+        )
+      ) : null}
+    </div>
+  );
+}
+
+export function ItemTable({
+  items,
+  canEdit,
+  editMode,
+  hidePurchases,
+  csrf,
+  listId,
+  sort,
+  dir,
+}: {
+  items: ItemView[];
+  /** Owner or shopper/editor in edit mode — show add/edit/remove. */
+  canEdit: boolean;
+  /** Shopper/editor in edit mode — keep mode when sorting. */
+  editMode?: boolean;
+  /** Owners — never show purchase / taken UI. */
+  hidePurchases: boolean;
+  csrf: string;
+  listId: string;
+  sort: SortKey;
+  dir: SortDir;
+}) {
+  if (items.length === 0) {
+    return (
+      <p className="p-6 text-muted">
+        No items match these filters
+        {canEdit ? (
+          <>
+            {" — "}
+            <a href="#add-gift">add a gift</a>.
+          </>
+        ) : (
+          "."
+        )}
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <div className="gift-table-desktop overflow-x-auto">
+        <table className="legacy-table" style={{ minWidth: 720 }}>
+          <thead>
+            <tr>
+              <th>
+                <SortHeader
+                  label="Item"
+                  col="title"
+                  sort={sort}
+                  dir={dir}
+                  listId={listId}
+                  editMode={editMode}
+                />
+              </th>
+              <th>
+                <SortHeader
+                  label="Price"
+                  col="price"
+                  sort={sort}
+                  dir={dir}
+                  listId={listId}
+                  editMode={editMode}
+                />
+              </th>
+              <th>Store</th>
+              <th>Qty</th>
+              <th>
+                <SortHeader
+                  label="Show starting"
+                  col="display_date"
+                  sort={sort}
+                  dir={dir}
+                  listId={listId}
+                  editMode={editMode}
+                />
+              </th>
+              <th>Added</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item, index) => {
+              const catLabel = item.category?.trim() || "Uncategorized";
+              const prevLabel =
+                index === 0
+                  ? null
+                  : items[index - 1].category?.trim() || "Uncategorized";
+              const showCategoryBreak = index === 0 || catLabel !== prevLabel;
+              return (
+                <Fragment key={item.id}>
+                  {showCategoryBreak ? (
+                    <tr className="category-section">
+                      <td colSpan={7}>{catLabel}</td>
+                    </tr>
+                  ) : null}
+                  <ItemRow
+                    item={item}
+                    canEdit={canEdit}
+                    hidePurchases={hidePurchases}
+                    csrf={csrf}
+                    listId={listId}
+                  />
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="gift-list-mobile">
+        <div className="gift-sort-bar" aria-label="Sort gifts">
+          <SortHeader
+            label="Item"
+            col="title"
+            sort={sort}
+            dir={dir}
+            listId={listId}
+            editMode={editMode}
+          />
+          <SortHeader
+            label="Price"
+            col="price"
+            sort={sort}
+            dir={dir}
+            listId={listId}
+            editMode={editMode}
+          />
+          <SortHeader
+            label="Show starting"
+            col="display_date"
+            sort={sort}
+            dir={dir}
+            listId={listId}
+            editMode={editMode}
+          />
         </div>
+        {items.map((item, index) => {
+          const catLabel = item.category?.trim() || "Uncategorized";
+          const prevLabel =
+            index === 0
+              ? null
+              : items[index - 1].category?.trim() || "Uncategorized";
+          const showCategoryBreak = index === 0 || catLabel !== prevLabel;
+          const qtyLabel = itemQtyLabel(item, hidePurchases);
+          const thumb = safeExternalHref(item.image_url);
+          return (
+            <Fragment key={`m-${item.id}`}>
+              {showCategoryBreak ? (
+                <div className="gift-card-category">{catLabel}</div>
+              ) : null}
+              <article
+                className={[
+                  "gift-card",
+                  item.restricted ? "restricted-cue" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
+                <div className="gift-card-top">
+                  {thumb ? <GiftThumb src={thumb} /> : null}
+                  <div className="gift-card-body">
+                    <ItemTitle item={item} canEdit={canEdit} />
+                    <div className="gift-card-meta">
+                      <span>
+                        <strong>Price</strong>{" "}
+                        {item.price != null
+                          ? `$${Number(item.price).toFixed(2)}`
+                          : "—"}
+                      </span>
+                      <span>
+                        <strong>Store</strong> {item.source || "—"}
+                      </span>
+                      <span>
+                        <strong>Qty</strong> {qtyLabel}
+                      </span>
+                      <span>
+                        <strong>Show</strong> {item.display_date ?? "—"}
+                      </span>
+                      <span>
+                        <strong>Added</strong> {item.added_date || "—"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="gift-card-actions">
+                  <ItemActions
+                    item={item}
+                    canEdit={canEdit}
+                    hidePurchases={hidePurchases}
+                    csrf={csrf}
+                    listId={listId}
+                  />
+                </div>
+              </article>
+            </Fragment>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function ItemRow({
+  item,
+  canEdit,
+  hidePurchases,
+  csrf,
+  listId,
+}: {
+  item: ItemView;
+  canEdit: boolean;
+  hidePurchases: boolean;
+  csrf: string;
+  listId: string;
+}) {
+  const qtyLabel = itemQtyLabel(item, hidePurchases);
+  const thumb = safeExternalHref(item.image_url);
+
+  return (
+    <tr
+      className={[
+        "row-hover border-b border-[rgba(20,53,44,0.08)] align-top",
+        item.restricted ? "restricted-cue" : "",
+        !hidePurchases && item.is_taken ? "taken-row" : "",
+      ].join(" ")}
+    >
+      <td className="px-4 py-3">
+        <div className="flex gap-3">
+          {thumb ? <GiftThumb src={thumb} /> : null}
+          <div>
+            <ItemTitle item={item} canEdit={canEdit} />
+          </div>
+        </div>
+      </td>
+      <td className="px-4 py-3 text-right tabular-nums">
+        {item.price != null ? `$${Number(item.price).toFixed(2)}` : "—"}
+      </td>
+      <td className="px-4 py-3 text-muted">{item.source || "—"}</td>
+      <td className="px-4 py-3">{qtyLabel}</td>
+      <td className="px-4 py-3 text-muted">{item.display_date ?? "—"}</td>
+      <td className="px-4 py-3 text-muted tabular-nums">
+        {item.added_date || "—"}
+      </td>
+      <td className="px-4 py-3">
+        <ItemActions
+          item={item}
+          canEdit={canEdit}
+          hidePurchases={hidePurchases}
+          csrf={csrf}
+          listId={listId}
+        />
       </td>
     </tr>
   );
@@ -573,13 +719,12 @@ export function AddItemForm({
         <label className="label" htmlFor="url">
           Gift URL
         </label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="autofill-row">
           <input
             id="url"
             name="url"
             type="url"
             className="field"
-            style={{ flex: "1 1 240px" }}
             placeholder="https://"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -851,13 +996,12 @@ export function EditItemForm({
         <label className="label" htmlFor="url">
           Gift URL
         </label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div className="autofill-row">
           <input
             id="url"
             name="url"
             type="url"
             className="field"
-            style={{ flex: "1 1 240px" }}
             placeholder="https://"
             value={url}
             onChange={(e) => setUrl(e.target.value)}

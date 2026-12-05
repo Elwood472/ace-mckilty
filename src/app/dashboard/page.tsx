@@ -120,48 +120,125 @@ export default async function DashboardPage() {
             they&apos;ll show up here.
           </p>
         ) : (
-          <table className="legacy-table" style={{ maxWidth: 980 }}>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th></th>
-                <th>Birthday</th>
-                <th>Days</th>
-                <th>Last Item Added</th>
-                <th>Last Item Modified</th>
-                <th>Last Item Removed</th>
-              </tr>
-            </thead>
-            <tbody>
-              {people.map((p) => (
-                <tr key={p.user_id}>
-                  <td>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: 16,
-                      }}
-                    >
-                      <Link href={`/lists/${p.personal_list_id}`}>
-                        {p.display_name}
-                      </Link>
-                      {p.can_edit ? (
-                        <Link
-                          href={`/lists/${p.personal_list_id}?mode=edit`}
-                          className="btn"
-                          style={{
-                            textDecoration: "none",
-                            padding: "0 8px",
-                            fontSize: 12,
-                          }}
-                        >
-                          Edit
+          <>
+            <table
+              className="legacy-table desktop-only"
+              style={{ maxWidth: 980 }}
+            >
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th></th>
+                  <th>Birthday</th>
+                  <th>Days</th>
+                  <th>Last Item Added</th>
+                  <th>Last Item Modified</th>
+                  <th>Last Item Removed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {people.map((p) => (
+                  <tr key={p.user_id}>
+                    <td>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: 16,
+                        }}
+                      >
+                        <Link href={`/lists/${p.personal_list_id}`}>
+                          {p.display_name}
                         </Link>
-                      ) : null}
-                    </div>
-                  </td>
-                  <td>
+                        {p.can_edit ? (
+                          <Link
+                            href={`/lists/${p.personal_list_id}?mode=edit`}
+                            className="btn"
+                            style={{
+                              textDecoration: "none",
+                              padding: "0 8px",
+                              fontSize: 12,
+                            }}
+                          >
+                            Edit
+                          </Link>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td>
+                      <Link
+                        href={`/profile/${p.user_id}`}
+                        title={
+                          p.profile_modified_at
+                            ? `Profile last modified: ${formatMdY(p.profile_modified_at)}`
+                            : "Profile"
+                        }
+                      >
+                        Profile
+                      </Link>
+                    </td>
+                    <td align="right">{formatMd(p.birthday)}</td>
+                    <td align="right">
+                      {p.days_until_birthday != null
+                        ? p.days_until_birthday
+                        : "—"}
+                    </td>
+                    <td align="right" className={activityClass(p.last_added)}>
+                      {p.last_added ? formatMdY(p.last_added) : ""}
+                    </td>
+                    <td
+                      align="right"
+                      className={activityClass(p.last_modified)}
+                    >
+                      {p.last_modified ? formatMdY(p.last_modified) : ""}
+                    </td>
+                    <td align="right" className={activityClass(p.last_removed)}>
+                      {p.last_removed ? formatMdY(p.last_removed) : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <ul className="stack-cards mobile-only">
+              {people.map((p) => (
+                <li key={`m-${p.user_id}`} className="stack-card">
+                  <div className="stack-card-title">
+                    <Link href={`/lists/${p.personal_list_id}`}>
+                      {p.display_name}
+                    </Link>
+                    {p.can_edit ? (
+                      <Link
+                        href={`/lists/${p.personal_list_id}?mode=edit`}
+                        className="btn"
+                        style={{ textDecoration: "none", flexShrink: 0 }}
+                      >
+                        Edit
+                      </Link>
+                    ) : null}
+                  </div>
+                  <dl className="stack-card-meta">
+                    <dt>Birthday</dt>
+                    <dd>
+                      {formatMd(p.birthday)}
+                      {p.days_until_birthday != null
+                        ? ` · ${p.days_until_birthday}d`
+                        : ""}
+                    </dd>
+                    <dt>Added</dt>
+                    <dd className={activityClass(p.last_added)}>
+                      {p.last_added ? formatMdY(p.last_added) : "—"}
+                    </dd>
+                    <dt>Modified</dt>
+                    <dd className={activityClass(p.last_modified)}>
+                      {p.last_modified ? formatMdY(p.last_modified) : "—"}
+                    </dd>
+                    <dt>Removed</dt>
+                    <dd className={activityClass(p.last_removed)}>
+                      {p.last_removed ? formatMdY(p.last_removed) : "—"}
+                    </dd>
+                  </dl>
+                  <div className="stack-card-links">
                     <Link
                       href={`/profile/${p.user_id}`}
                       title={
@@ -172,26 +249,11 @@ export default async function DashboardPage() {
                     >
                       Profile
                     </Link>
-                  </td>
-                  <td align="right">{formatMd(p.birthday)}</td>
-                  <td align="right">
-                    {p.days_until_birthday != null
-                      ? p.days_until_birthday
-                      : "—"}
-                  </td>
-                  <td align="right" className={activityClass(p.last_added)}>
-                    {p.last_added ? formatMdY(p.last_added) : ""}
-                  </td>
-                  <td align="right" className={activityClass(p.last_modified)}>
-                    {p.last_modified ? formatMdY(p.last_modified) : ""}
-                  </td>
-                  <td align="right" className={activityClass(p.last_removed)}>
-                    {p.last_removed ? formatMdY(p.last_removed) : ""}
-                  </td>
-                </tr>
+                  </div>
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+          </>
         )}
 
         {incoming.length > 0 ? (
@@ -244,7 +306,10 @@ export default async function DashboardPage() {
         >
           Together lists
         </h2>
-        <table className="legacy-table" style={{ maxWidth: 720, marginBottom: 12 }}>
+        <table
+          className="legacy-table desktop-only"
+          style={{ maxWidth: 720, marginBottom: 12 }}
+        >
           <thead>
             <tr>
               <th>List</th>
@@ -270,21 +335,54 @@ export default async function DashboardPage() {
             )}
           </tbody>
         </table>
+        {together.length === 0 ? (
+          <p className="mobile-only" style={{ marginTop: 0, marginBottom: 12 }}>
+            No together lists yet.
+          </p>
+        ) : (
+          <ul
+            className="stack-cards mobile-only"
+            style={{ maxWidth: 720, marginBottom: 12 }}
+          >
+            {together.map((t) => (
+              <li key={`m-${t.id}`} className="stack-card">
+                <div className="stack-card-title">
+                  <Link href={`/lists/${t.id}`}>{t.title}</Link>
+                </div>
+                <dl className="stack-card-meta">
+                  <dt>Owners</dt>
+                  <dd>{t.owners}</dd>
+                  <dt>Anniversary</dt>
+                  <dd>{t.anniversary ? formatMd(t.anniversary) : "—"}</dd>
+                </dl>
+              </li>
+            ))}
+          </ul>
+        )}
 
         <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-          <div className="panel" style={{ minWidth: 280, flex: "1 1 280px" }}>
+          <div
+            className="panel"
+            style={{ minWidth: 0, flex: "1 1 280px", width: "100%" }}
+          >
             <div className="panel-head">Invite someone to my list</div>
             <div style={{ padding: 10 }}>
               <InviteMyListForm csrf={csrf} listId={myListId} />
             </div>
           </div>
-          <div className="panel" style={{ minWidth: 280, flex: "1 1 280px" }}>
+          <div
+            className="panel"
+            style={{ minWidth: 0, flex: "1 1 280px", width: "100%" }}
+          >
             <div className="panel-head">Request access by email</div>
             <div style={{ padding: 10 }}>
               <FindByEmailForm csrf={csrf} />
             </div>
           </div>
-          <div className="panel" style={{ minWidth: 280, flex: "1 1 280px" }}>
+          <div
+            className="panel"
+            style={{ minWidth: 0, flex: "1 1 280px", width: "100%" }}
+          >
             <div className="panel-head">Create together list</div>
             <div style={{ padding: 10 }}>
               <CreateTogetherForm csrf={csrf} candidates={candidates} />

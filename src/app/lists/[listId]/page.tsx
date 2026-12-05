@@ -14,7 +14,7 @@ import {
 import { categoryToc, listVisibleItems, listVisibleSources } from "@/lib/items";
 import { formatMd } from "@/lib/dates";
 import type { SortDir, SortKey } from "@/lib/types";
-import { ItemTable, ListFilters } from "./list-client";
+import { AddItemForm, ItemTable, ListFilters } from "./list-client";
 import {
   DecideRequestForm,
   InviteForm,
@@ -83,6 +83,20 @@ export default async function ListPage({ params, searchParams }: Props) {
          order by u.display_name`,
         [listId],
       )
+    : [];
+
+  // Members for restricted-gift pickers when adding above the list (owners + editors).
+  const addFormMembers = canEdit
+    ? owner
+      ? viewers.map((v) => ({ id: v.id, display_name: v.display_name }))
+      : await sql<{ id: string; display_name: string }>(
+          `select u.id, u.display_name
+           from list_access a
+           join users u on u.id = a.user_id
+           where a.list_id = $1
+           order by u.display_name`,
+          [listId],
+        )
     : [];
 
   const pending = owner
@@ -197,13 +211,13 @@ export default async function ListPage({ params, searchParams }: Props) {
         ) : null}
         {canEdit ? (
           <p style={{ marginTop: 10, marginBottom: 0 }}>
-            <Link
-              href={`/lists/${listId}/add`}
+            <a
+              href="#add-gift"
               className="btn btn-primary"
               style={{ textDecoration: "none" }}
             >
               Add a gift
-            </Link>
+            </a>
             <span style={{ marginLeft: 14, fontSize: 12, color: "#666" }}>
               <Link href="/removed">Removed gifts</Link>
             </span>
@@ -211,7 +225,7 @@ export default async function ListPage({ params, searchParams }: Props) {
         ) : null}
 
         <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginTop: 14 }}>
-          <div style={{ flex: "1 1 560px" }}>
+          <div style={{ flex: "1 1 560px", minWidth: 0 }}>
             <div className="panel" style={{ width: "100%", marginBottom: 12 }}>
               <div className="panel-head">Categories</div>
               <div style={{ padding: 8 }}>
@@ -260,6 +274,23 @@ export default async function ListPage({ params, searchParams }: Props) {
                 />
               </div>
             </div>
+
+            {canEdit ? (
+              <div
+                id="add-gift"
+                className="panel"
+                style={{ width: "100%", marginBottom: 12 }}
+              >
+                <div className="panel-head">Add a gift</div>
+                <div style={{ padding: 10 }}>
+                  <AddItemForm
+                    csrf={csrf}
+                    listId={listId}
+                    members={addFormMembers}
+                  />
+                </div>
+              </div>
+            ) : null}
 
             <div className="panel" style={{ width: "100%", marginBottom: 12 }}>
               <div className="panel-head">Gifts</div>

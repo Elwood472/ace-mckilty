@@ -89,7 +89,7 @@ export function SecuritySettingsForm({
   const setupSecret = totpBegin.secret;
 
   return (
-    <div style={{ maxWidth: 480, marginTop: 16 }}>
+    <div style={{ maxWidth: 480, width: "100%", marginTop: 16 }}>
       <section className="panel" style={{ padding: 16, marginBottom: 16 }}>
         <h2 style={{ fontSize: 16, margin: "0 0 8px" }}>Email codes</h2>
         <p style={{ fontSize: 13, color: "#555", marginTop: 0 }}>

@@ -97,7 +97,7 @@ export function AuthForm({
   return (
     <form
       action={formAction}
-      className="panel"
+      className="panel auth-panel"
       style={{ padding: 16, maxWidth: 360, width: "100%" }}
     >
       <CsrfField token={csrf} />

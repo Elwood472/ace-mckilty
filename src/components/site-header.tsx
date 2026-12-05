@@ -39,17 +39,7 @@ export async function SiteHeader({
               >
                 <div
                   aria-hidden
-                  style={{
-                    width: 40,
-                    height: 40,
-                    background: "var(--navy)",
-                    border: "1px solid #000",
-                    color: "#fff",
-                    fontWeight: 700,
-                    fontSize: 14,
-                    textAlign: "center",
-                    lineHeight: "40px",
-                  }}
+                  className="site-header-mark"
                 >
                   AM
                 </div>
@@ -57,98 +47,77 @@ export async function SiteHeader({
               <div style={{ lineHeight: 1.2 }}>
                 <Link
                   href="/"
-                  className="brand-title"
-                  style={{ fontSize: 18, display: "block" }}
+                  className="brand-title site-header-brand-title"
                 >
                   Ace McKilty
                 </Link>
                 {app === "gifts" ? (
-                  <Link
-                    href={giftsHome}
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 700,
-                      color: "var(--navy)",
-                      textDecoration: "none",
-                    }}
-                  >
+                  <Link href={giftsHome} className="site-header-app-link">
                     Gift Registry
                   </Link>
                 ) : null}
               </div>
             </div>
 
-            <div
-              className="site-header-banner"
-              aria-hidden="true"
-              style={{
-                marginLeft: "9.5rem",
-                width: 160,
-                height: 72,
-                maxHeight: 72,
-                overflow: "hidden",
-                display: "flex",
-                alignItems: "flex-end",
-                justifyContent: "flex-start",
-                pointerEvents: "none",
-                flexShrink: 0,
-              }}
-            >
-              {/* Hard size caps — must not depend on CSS bundle alone */}
+            <div className="site-header-banner" aria-hidden="true">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={banner.src}
                 alt=""
                 width={160}
                 height={72}
-                style={{
-                  display: "block",
-                  maxWidth: "100%",
-                  maxHeight: 72,
-                  width: "auto",
-                  height: "auto",
-                  objectFit: "contain",
-                  objectPosition: "left bottom",
-                }}
               />
             </div>
           </div>
 
-          <div className="site-header-nav">
+          <nav className="site-header-nav" aria-label="Account">
             {user ? (
-              <span>
-                <b>{user.display_name}</b>
-                {" · "}
+              <span className="site-header-nav-inner">
+                <b className="site-header-user">{user.display_name}</b>
+                <span className="site-header-nav-sep" aria-hidden>
+                  ·
+                </span>
                 <Link href="/">Site</Link>
-                {" · "}
+                <span className="site-header-nav-sep" aria-hidden>
+                  ·
+                </span>
                 <Link href="/dashboard">Home</Link>
-                {" · "}
+                <span className="site-header-nav-sep" aria-hidden>
+                  ·
+                </span>
                 <Link href="/profile/security">Security</Link>
-                {" · "}
+                <span className="site-header-nav-sep" aria-hidden>
+                  ·
+                </span>
                 <Link href="/faq">FAQ</Link>
-                {" · "}
-                <form action={signOut} style={{ display: "inline" }}>
+                <span className="site-header-nav-sep" aria-hidden>
+                  ·
+                </span>
+                <form action={signOut} className="site-header-logout">
                   <CsrfField token={csrf} />
-                  <button
-                    type="submit"
-                    className="btn"
-                    style={{ marginLeft: 4 }}
-                  >
+                  <button type="submit" className="btn">
                     Log Out
                   </button>
                 </form>
               </span>
             ) : (
-              <span>
+              <span className="site-header-nav-inner">
                 <Link href="/">Site</Link>
-                {" · "}
+                <span className="site-header-nav-sep" aria-hidden>
+                  ·
+                </span>
                 <Link href="/faq">FAQ</Link>
-                {" · "}
+                <span className="site-header-nav-sep" aria-hidden>
+                  ·
+                </span>
                 <Link href="/login">Sign in</Link>
-                {" · "}
+                <span className="site-header-nav-sep" aria-hidden>
+                  ·
+                </span>
                 <Link href="/signup">Create account</Link>
               </span>
             )}
-          </div>
+          </nav>
         </div>
       </header>
     </>

@@ -259,6 +259,7 @@ a.btn:hover {
   gap: 0;
   /* Gap ≈ brand block width (AM + Ace McKilty / Gift Registry) */
   column-gap: 0;
+  min-width: 0;
 }
 
 .site-header-brand {
@@ -267,6 +268,31 @@ a.btn:hover {
   gap: 10px;
   padding-bottom: 8px;
   flex-shrink: 0;
+}
+
+.site-header-mark {
+  width: 40px;
+  height: 40px;
+  background: var(--navy);
+  border: 1px solid #000;
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  text-align: center;
+  line-height: 40px;
+}
+
+.site-header-brand-title {
+  font-size: 18px;
+  display: block;
+  text-decoration: none;
+}
+
+.site-header-app-link {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy);
+  text-decoration: none;
 }
 
 .site-header-banner {
@@ -306,31 +332,42 @@ a.btn:hover {
   min-width: 0;
 }
 
-@media (max-width: 720px) {
-  .site-header-row {
-    grid-template-columns: 1fr;
-    align-items: end;
-  }
-  .site-header-banner {
-    margin-left: 5.5rem;
-    width: 120px;
-    height: 56px;
-    max-height: 56px;
-  }
-  .site-header-banner img {
-    max-height: 56px;
-  }
-  .site-header-nav {
-    text-align: left;
-    padding-bottom: 8px;
-    white-space: normal;
-  }
+.site-header-nav-inner {
+  display: inline;
+}
+
+.site-header-nav-sep {
+  margin: 0 0.35em;
+  color: #666;
+}
+
+.site-header-logout {
+  display: inline;
 }
 
 .site-main {
   padding: 12px 16px 40px;
   position: relative;
   z-index: 1;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+/* Desktop-only / mobile-only helpers — desktop table aesthetic preserved ≥721px */
+.mobile-only {
+  display: none !important;
+}
+
+.gift-table-desktop {
+  display: block;
+}
+
+.gift-list-mobile {
+  display: none;
+}
+
+#add-gift {
+  scroll-margin-top: 72px;
 }
 
 /* Home Updates — simple feed list (not a table), matches mockup-today-frame */
@@ -491,6 +528,171 @@ a.btn:hover {
   color: #666;
   margin: 0 6px;
   user-select: none;
+}
+
+/* ——— Mobile gift cards (list) ——— */
+.gift-card {
+  border: 1px solid var(--border);
+  border-top: none;
+  padding: 10px 12px;
+  background: #fff;
+}
+
+.gift-card:first-of-type,
+.gift-card-category + .gift-card {
+  border-top: 1px solid var(--border);
+}
+
+.gift-card-category {
+  background: var(--mist);
+  color: var(--navy);
+  font-weight: 700;
+  font-size: 13px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-bottom: none;
+}
+
+.gift-card-top {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.gift-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.gift-card-title {
+  font-weight: 700;
+  margin: 0;
+  word-break: break-word;
+}
+
+.gift-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #333;
+}
+
+.gift-card-meta span strong {
+  font-weight: 700;
+  color: #000;
+}
+
+.gift-card-actions {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.gift-card-actions a,
+.gift-card-actions button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 6px 4px;
+  font-size: 13px !important;
+}
+
+.gift-card.restricted-cue {
+  background: var(--restricted-soft);
+}
+
+.gift-sort-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  background: var(--navy);
+  border: 1px solid var(--border);
+  border-bottom: none;
+}
+
+.gift-sort-bar a,
+.gift-sort-bar a:visited,
+.gift-sort-bar a:hover,
+.gift-sort-bar a:active {
+  color: #fff !important;
+  font-weight: 700;
+  font-size: 12px;
+  text-decoration: underline;
+  padding: 6px 4px;
+}
+
+/* ——— Mobile people / stack cards ——— */
+.stack-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 980px;
+}
+
+.stack-card {
+  border: 1px solid var(--border);
+  background: #fff;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+}
+
+.stack-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.stack-card-title a {
+  font-size: 15px;
+  word-break: break-word;
+}
+
+.stack-card-meta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  font-size: 12px;
+  color: #333;
+}
+
+.stack-card-meta dt {
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.stack-card-meta dd {
+  margin: 0;
+  text-align: right;
+}
+
+.stack-card-links {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+/* URL + Auto-fill row stacks cleanly on narrow screens */
+.autofill-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+.autofill-row .field {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.autofill-row .btn {
+  flex: 0 0 auto;
+  align-self: stretch;
+  min-height: 36px;
 }
 
 .taken-text {
@@ -800,5 +1002,189 @@ a.btn:hover {
   to {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+/* ——— Phone / narrow layouts (preserve desktop table look above this) ——— */
+@media (max-width: 720px) {
+  body {
+    font-size: 14px;
+  }
+
+  .brand-title {
+    font-size: 22px;
+  }
+
+  .site-header {
+    padding: 8px 10px 0;
+  }
+
+  .site-header-row {
+    grid-template-columns: 1fr;
+    align-items: start;
+    gap: 4px 0;
+    min-height: 0;
+  }
+
+  .site-header-left {
+    flex-wrap: wrap;
+  }
+
+  .site-header-brand {
+    padding-bottom: 4px;
+  }
+
+  .site-header-mark {
+    width: 36px;
+    height: 36px;
+    line-height: 36px;
+    font-size: 13px;
+  }
+
+  .site-header-brand-title {
+    font-size: 16px;
+  }
+
+  .site-header-banner {
+    margin-left: 0;
+    width: 100px;
+    height: 48px;
+    max-height: 48px;
+  }
+
+  .site-header-banner img {
+    max-height: 48px;
+  }
+
+  .site-header-nav {
+    text-align: left;
+    padding-bottom: 10px;
+    white-space: normal;
+    font-size: 13px;
+  }
+
+  .site-header-nav-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 0;
+    row-gap: 4px;
+  }
+
+  .site-header-nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 4px 6px;
+  }
+
+  .site-header-user {
+    padding: 4px 6px 4px 0;
+  }
+
+  .site-header-logout {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .site-header-logout .btn {
+    min-height: 40px;
+    padding: 8px 12px;
+  }
+
+  .site-main {
+    padding: 10px 12px 48px;
+  }
+
+  .panel {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .desktop-only {
+    display: none !important;
+  }
+
+  .mobile-only {
+    display: block !important;
+  }
+
+  .gift-table-desktop {
+    display: none !important;
+  }
+
+  .gift-list-mobile {
+    display: block;
+  }
+
+  .home-toolbar {
+    gap: 4px 0;
+    padding: 4px 0 10px;
+    font-size: 14px;
+  }
+
+  .home-toolbar a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+
+  .home-toolbar-sep {
+    margin: 0 2px;
+  }
+
+  .btn,
+  button.btn,
+  a.btn {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+
+  .field {
+    font-size: 16px; /* avoid iOS zoom on focus */
+    padding: 8px 10px;
+    min-height: 40px;
+  }
+
+  select.field {
+    min-height: 44px;
+  }
+
+  textarea.field {
+    min-height: 88px;
+  }
+
+  .label {
+    font-size: 13px;
+    margin-bottom: 4px;
+  }
+
+  .home-updates {
+    max-width: none;
+    margin-left: 1rem;
+  }
+
+  .home-updates-when {
+    white-space: normal;
+  }
+
+  /* Auth / security panels fill the phone width */
+  .panel.auth-panel,
+  form.panel {
+    max-width: 100% !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .site-header-banner {
+    display: none;
+  }
+
+  .gift-thumb {
+    width: 56px;
+    height: 56px;
   }
 }
