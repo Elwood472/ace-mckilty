@@ -38,6 +38,7 @@ const BLOCKED_PREFIXES = [
   "/scripts",
   "/migrations",
   "/src",
+  "/packages",
   "/node_modules",
   "/.git",
   "/.data",

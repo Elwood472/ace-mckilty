@@ -1,18 +1,18 @@
 "use strict";
 
 /**
- * Unbundled CommonJS env reader (serverExternalPackages).
+ * Unbundled CommonJS env reader (listed in serverExternalPackages).
  *
- * Order:
- * 1) require("./runtime-url.cjs") written at build by persist-runtime-db-url
- * 2) /proc/self/environ
- * 3) process.env
- * 4) plaintext files under .next / .data
+ * Never writes secrets to disk. Reads only:
+ * 1) /proc/self/environ (real OS env — bypasses Next's process.env snapshot)
+ * 2) process.env (dynamic key access — avoids build-time empty inlining)
+ *
+ * If DATABASE_URL is absent from both, the host did not inject it into this
+ * process (see internal platform-blocker notes). Do not bake the URL into
+ * packages/, .next/, or any HTTP-servable path.
  */
 
 var procEnvironCache = null;
-var fileUrlCache = undefined;
-var bakedUrlCache = undefined;
 
 function readProcEnviron() {
   if (procEnvironCache) return procEnvironCache;
@@ -56,56 +56,7 @@ function lookLikePostgresUrl(value) {
   return typeof value === "string" && /^postgres(ql)?:\/\//i.test(value.trim());
 }
 
-function readBakedRuntimeUrl() {
-  if (bakedUrlCache !== undefined) return bakedUrlCache;
-  bakedUrlCache = "";
-  try {
-    // Same folder as this module — survives as part of gift-registry-env.
-    var baked = require("./runtime-url.cjs");
-    if (typeof baked === "string" && lookLikePostgresUrl(baked)) {
-      bakedUrlCache = baked.trim();
-    }
-  } catch (_err) {
-    bakedUrlCache = "";
-  }
-  return bakedUrlCache;
-}
-
-function readPersistedDatabaseUrl() {
-  if (fileUrlCache !== undefined) return fileUrlCache;
-  fileUrlCache = "";
-  try {
-    var fs = require("fs");
-    var path = require("path");
-    var cwd = process.cwd();
-    var candidates = [
-      path.join(cwd, ".next", "gift-registry-database-url"),
-      path.join(cwd, ".data", "runtime-database-url"),
-      path.join(cwd, "..", ".next", "gift-registry-database-url"),
-      path.join(cwd, "..", "..", ".next", "gift-registry-database-url"),
-    ];
-    for (var i = 0; i < candidates.length; i++) {
-      try {
-        if (!fs.existsSync(candidates[i])) continue;
-        var raw = fs.readFileSync(candidates[i], "utf8").trim();
-        if (lookLikePostgresUrl(raw)) {
-          fileUrlCache = raw;
-          return fileUrlCache;
-        }
-      } catch (_err) {
-        // try next candidate
-      }
-    }
-  } catch (_err2) {
-    // ignore
-  }
-  return fileUrlCache;
-}
-
 function databaseUrl() {
-  var baked = readBakedRuntimeUrl();
-  if (baked) return baked;
-
   var named =
     read("DATABASE_URL") ||
     read("POSTGRES_URL") ||
@@ -114,6 +65,7 @@ function databaseUrl() {
     "";
   if (named) return named;
 
+  // Unknown key name but value is a postgres URL (still never logged).
   try {
     var proc = readProcEnviron();
     var procKeys = Object.keys(proc);
@@ -134,8 +86,7 @@ function databaseUrl() {
   } catch (_err4) {
     // ignore
   }
-
-  return readPersistedDatabaseUrl() || "";
+  return "";
 }
 
 function envKeyCount() {
@@ -153,21 +104,32 @@ function envKeyCount() {
 }
 
 function has(name) {
-  if (read(name) !== "") return true;
-  if (
-    (name === "DATABASE_URL" ||
-      name === "POSTGRES_URL" ||
-      name === "DATABASE_URL_UNPOOLED") &&
-    databaseUrl()
-  ) {
-    return true;
-  }
-  return false;
+  return read(name) !== "" || (name === "DATABASE_URL" && databaseUrl() !== "");
 }
 
-/** Opaque: whether the build-time baked module loaded. */
-function bakedUrlPresent() {
-  return readBakedRuntimeUrl() !== "";
+/**
+ * Opaque diagnostics for /api/health — never includes values or secret names
+ * beyond whether a DB URL is visible.
+ */
+function databaseVisibility() {
+  if (databaseUrl()) return "present";
+  var keys = 0;
+  try {
+    keys = Object.keys(readProcEnviron()).length;
+  } catch (_err) {
+    keys = 0;
+  }
+  if (keys === 0) {
+    try {
+      keys = Object.keys(process.env || {}).length;
+    } catch (_err2) {
+      keys = 0;
+    }
+  }
+  if (keys === 0) return "empty";
+  // Other env keys exist (e.g. bound app secrets) but no Postgres URL anywhere
+  // in this process — platform did not inject DATABASE_URL into the server.
+  return "missing";
 }
 
 module.exports = {
@@ -175,5 +137,5 @@ module.exports = {
   databaseUrl: databaseUrl,
   envKeyCount: envKeyCount,
   has: has,
-  bakedUrlPresent: bakedUrlPresent,
+  databaseVisibility: databaseVisibility,
 };
