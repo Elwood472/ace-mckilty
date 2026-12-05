@@ -7,6 +7,8 @@
  * Optional: EMAIL_FROM (defaults to onboarding@resend.dev)
  */
 
+import { isHostedOrProduction } from "@/lib/hosted";
+
 export type SendEmailResult =
   | { ok: true; mode: "resend" | "stub"; id?: string }
   | { ok: false; mode: "resend" | "stub"; error: string };
@@ -24,9 +26,10 @@ export async function sendEmail(opts: {
 
   if (!apiKey) {
     // Do not log recipient, subject, or body (invite tokens / PII).
-    const hosted = !!process.env.DATABASE_URL?.trim();
-    if (hosted) {
-      // Hosted Postgres must not pretend mail succeeded — callers treat ok
+    // Use the shared DB-URL reader — process.env.DATABASE_URL alone can be
+    // empty on hosted while Postgres is still available.
+    if (isHostedOrProduction()) {
+      // Hosted/production must not pretend mail succeeded — callers treat ok
       // as delivered (invites, resets, access requests, 2FA codes).
       console.warn(
         "[email] RESEND_API_KEY unset on hosted deploy — email not sent.",

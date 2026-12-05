@@ -21,11 +21,11 @@ import {
  * the local math path is used.
  */
 
+import { hasDatabaseUrl, isHostedOrProduction } from "@/lib/hosted";
+
 /** True for Cursor-hosted Postgres or any NODE_ENV=production deploy. */
 function requiresTurnstile(): boolean {
-  return Boolean(
-    process.env.DATABASE_URL?.trim() || process.env.NODE_ENV === "production",
-  );
+  return isHostedOrProduction();
 }
 
 const MATH_TTL_MS = 10 * 60 * 1000;
@@ -49,7 +49,7 @@ async function hmacSecretBytes(): Promise<Buffer> {
   if (fromEnv) return Buffer.from(fromEnv, "utf8");
 
   // Local PGlite: process-lifetime key is fine (single process).
-  if (!process.env.DATABASE_URL?.trim()) {
+  if (!hasDatabaseUrl()) {
     if (!runtimeSecret) {
       runtimeSecret = randomBytes(32);
     }

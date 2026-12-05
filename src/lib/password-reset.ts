@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { absoluteAppUrl } from "@/lib/app-url";
 import { sql } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { isLocalDevWithoutDatabase } from "@/lib/hosted";
 import { hashPassword } from "@/lib/password";
 
 const RESET_TTL_MIN = 60;
@@ -58,7 +59,7 @@ export function passwordResetEmailBody(resetUrl: string): {
 /**
  * Create a reset token and email the link when the account exists.
  * Always returns a generic ok for callers (no account enumeration).
- * stubResetUrl is only for local PGlite (no DATABASE_URL) stub mail.
+ * stubResetUrl is only for local PGlite (no database URL) stub mail.
  */
 export async function requestPasswordReset(email: string): Promise<{
   stubResetUrl?: string;
@@ -100,7 +101,7 @@ export async function requestPasswordReset(email: string): Promise<{
     html: mail.html,
   });
 
-  if (sent.ok && sent.mode === "stub" && !process.env.DATABASE_URL?.trim()) {
+  if (sent.ok && sent.mode === "stub" && isLocalDevWithoutDatabase()) {
     return { stubResetUrl: resetUrl };
   }
   return {};

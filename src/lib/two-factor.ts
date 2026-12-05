@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { nanoid } from "nanoid";
 import { sql } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { isLocalDevWithoutDatabase } from "@/lib/hosted";
 import {
   generateEmailOtp,
   hashEmailOtp,
@@ -28,7 +29,7 @@ export function emailSendingConfigured(): boolean {
 
 /** Hosted needs Resend; local PGlite can use stub codes. */
 export function emailTwoFactorAvailable(): boolean {
-  return emailSendingConfigured() || !process.env.DATABASE_URL?.trim();
+  return emailSendingConfigured() || isLocalDevWithoutDatabase();
 }
 
 export async function getUserTwoFactor(
@@ -70,7 +71,7 @@ export async function clearChallengeCookie(): Promise<void> {
 
 /**
  * After password OK: create challenge, optionally email a code, set cookie.
- * Returns stubDevCode only when Resend is unset and DATABASE_URL is unset (local).
+ * Returns stubDevCode only for local PGlite stub mail (never production/hosted).
  */
 export async function startLoginTwoFactor(opts: {
   userId: string;
@@ -103,7 +104,7 @@ export async function startLoginTwoFactor(opts: {
     });
     if (sent.ok) {
       emailSentAt = new Date().toISOString();
-      if (sent.mode === "stub" && !process.env.DATABASE_URL?.trim()) {
+      if (sent.mode === "stub" && isLocalDevWithoutDatabase()) {
         stubDevCode = code;
       }
     }
@@ -235,7 +236,7 @@ export async function resendLoginEmailCode(
   if (!sent.ok) {
     return { ok: false, error: "Could not send email. Try again." };
   }
-  if (sent.mode === "stub" && !process.env.DATABASE_URL?.trim()) {
+  if (sent.mode === "stub" && isLocalDevWithoutDatabase()) {
     return { ok: true, stubDevCode: code };
   }
   return { ok: true };

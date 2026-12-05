@@ -1,6 +1,7 @@
 import "server-only";
 
 import type pg from "pg";
+import { hasDatabaseUrl } from "@/lib/hosted";
 import { hashPassword } from "@/lib/password";
 
 /**
@@ -25,7 +26,7 @@ export async function ensurePasswordBootstrap(
 ): Promise<void> {
   // Hosted Postgres: never auto-reset passwords from env on connect.
   // Use forgot-password / admin tools instead; leave BOOTSTRAP_* unset in host env.
-  if (process.env.DATABASE_URL?.trim()) return;
+  if (hasDatabaseUrl()) return;
 
   const password = process.env.BOOTSTRAP_PASSWORD?.trim() ?? "";
   if (!password || password.length < 8) return;

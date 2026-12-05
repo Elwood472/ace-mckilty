@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { absoluteAppUrl } from "@/lib/app-url";
 import { sql } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
+import { isLocalDevWithoutDatabase } from "@/lib/hosted";
 
 const VERIFY_TTL_MIN = 60 * 24; // 24 hours
 
@@ -107,7 +108,7 @@ export async function issueEmailVerification(userId: string, email: string): Pro
     return { ok: false, error: sent.error || "Could not send email." };
   }
 
-  if (sent.mode === "stub" && !process.env.DATABASE_URL?.trim()) {
+  if (sent.mode === "stub" && isLocalDevWithoutDatabase()) {
     return { ok: true, stubVerifyUrl: verifyPath };
   }
   return { ok: true };
