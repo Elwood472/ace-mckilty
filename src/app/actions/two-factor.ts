@@ -9,6 +9,12 @@ import { verifyPassword } from "@/lib/password";
 import { createSession, requireUser } from "@/lib/session";
 import { generateTotpSecret, totpUri, verifyTotpCode } from "@/lib/totp";
 import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  isEncryptedTotpSecret,
+  totpEncryptionReady,
+} from "@/lib/totp-crypto";
+import {
   deleteChallenge,
   emailTwoFactorAvailable,
   getActiveChallenge,
@@ -243,12 +249,18 @@ export async function beginTotpSetup(
     if (!(await assertCurrentPassword(user.id, password))) {
       return { error: "Password is incorrect." };
     }
+    if (!totpEncryptionReady()) {
+      return {
+        error:
+          "Could not start authenticator setup. Saving authenticator keys is not available yet.",
+      };
+    }
     const secret = generateTotpSecret();
     await sql(
       `insert into totp_setup (user_id, secret, created_at)
        values ($1, $2, now())
        on conflict (user_id) do update set secret = $2, created_at = now()`,
-      [user.id, secret],
+      [user.id, encryptTotpSecret(secret)],
     );
     const uri = totpUri({ secret, accountName: user.email });
     const qrDataUrl = await QRCode.toDataURL(uri, {
@@ -281,12 +293,20 @@ export async function confirmTotpSetup(
       "select secret from totp_setup where user_id = $1",
       [user.id],
     );
-    const secret = rows[0]?.secret;
-    if (!secret) {
+    const stored = rows[0]?.secret;
+    const secret = stored ? decryptTotpSecret(stored) : null;
+    if (!stored || !secret) {
       return { error: "Start authenticator setup again." };
     }
     if (!verifyTotpCode(secret, code)) {
       return { error: "That authenticator code is incorrect. Try again." };
+    }
+    let toStore = stored;
+    if (!isEncryptedTotpSecret(stored)) {
+      if (!totpEncryptionReady()) {
+        return { error: "Could not confirm authenticator." };
+      }
+      toStore = encryptTotpSecret(secret);
     }
     const before = await sql<{
       totp_enabled: boolean;
@@ -301,7 +321,7 @@ export async function confirmTotpSetup(
       `update users
        set totp_secret = $1, totp_enabled = true
        where id = $2`,
-      [secret, user.id],
+      [toStore, user.id],
     );
     await sql("delete from totp_setup where user_id = $1", [user.id]);
     if (firstMethod) goHome = true;

@@ -79,7 +79,8 @@ export default async function AdminUsersPage({ searchParams }: Props) {
         </h1>
         <p style={{ fontSize: 13, color: "#555" }}>
           Support tools for {admin.email}. {total[0]?.n ?? 0} accounts total.
-          Lookup and help only — not a public directory.
+          Lookup and help only — not a public directory.{" "}
+          <Link href="/admin/backup">Download a database backup</Link>.
         </p>
         {deleted ? (
           <Flash ok={`Deleted account ${deleted}.`} />

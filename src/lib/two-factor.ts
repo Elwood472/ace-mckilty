@@ -6,6 +6,12 @@ import { sql } from "@/lib/db";
 import { sendEmail } from "@/lib/email";
 import { isLocalDevWithoutDatabase } from "@/lib/hosted";
 import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  isEncryptedTotpSecret,
+  totpEncryptionReady,
+} from "@/lib/totp-crypto";
+import {
   generateEmailOtp,
   hashEmailOtp,
   safeEqualHex,
@@ -32,6 +38,39 @@ export function emailTwoFactorAvailable(): boolean {
   return emailSendingConfigured() || isLocalDevWithoutDatabase();
 }
 
+/** Rewrite a legacy plaintext secret once the encryption key is available. */
+async function upgradeTotpAtRest(
+  userId: string,
+  stored: string | null,
+  table: "users" | "totp_setup",
+): Promise<void> {
+  if (!stored || isEncryptedTotpSecret(stored) || !totpEncryptionReady()) return;
+  try {
+    const encrypted = encryptTotpSecret(stored);
+    if (table === "users") {
+      await sql(
+        `update users set totp_secret = $1 where id = $2 and totp_secret = $3`,
+        [encrypted, userId, stored],
+      );
+      return;
+    }
+    await sql(
+      `update totp_setup set secret = $1 where user_id = $2 and secret = $3`,
+      [encrypted, userId, stored],
+    );
+  } catch {
+    console.error("[2fa] could not encrypt authenticator secret");
+  }
+}
+
+function openTotpSecret(stored: string | null): string | null {
+  if (!stored) return null;
+  const plain = decryptTotpSecret(stored);
+  if (plain) return plain;
+  console.error("[2fa] authenticator secret could not be read");
+  return null;
+}
+
 export async function getUserTwoFactor(
   userId: string,
 ): Promise<TwoFactorFlags | null> {
@@ -40,7 +79,15 @@ export async function getUserTwoFactor(
      from users where id = $1`,
     [userId],
   );
-  return rows[0] ?? null;
+  const row = rows[0];
+  if (!row) return null;
+  await upgradeTotpAtRest(userId, row.totp_secret, "users");
+  // Callers use the flags, not the secret. Keep it off this object.
+  return {
+    totp_enabled: row.totp_enabled,
+    email_2fa_enabled: row.email_2fa_enabled,
+    totp_secret: null,
+  };
 }
 
 export function userNeedsTwoFactor(flags: TwoFactorFlags): boolean {
@@ -157,7 +204,11 @@ export async function getActiveChallenge(): Promise<ChallengeRow | null> {
      where c.id = $1 and c.expires_at > now()`,
     [id],
   );
-  return rows[0] ?? null;
+  const row = rows[0];
+  if (!row) return null;
+  await upgradeTotpAtRest(row.user_id, row.totp_secret, "users");
+  row.totp_secret = openTotpSecret(row.totp_secret);
+  return row;
 }
 
 export async function deleteChallenge(id: string): Promise<void> {

@@ -67,9 +67,9 @@ async function ensureRequestTimeEnv(): Promise<void> {
 }
 
 /**
- * Opaque hint for /api/health when DATABASE_URL is missing.
+ * Server-log only. Never return this from /api/health.
  * empty = no env at all; missing = other secrets present but no Postgres URL
- * in this process (platform injection gap); present = URL visible.
+ * in this process; present = URL visible.
  */
 export function databaseConfigHint(): "empty" | "missing" | "present" {
   return databaseVisibility();
@@ -297,12 +297,13 @@ export function classifyDbError(error: unknown): string {
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
+  timeoutMs: number = DB_HARD_TIMEOUT_MS,
 ): Promise<T[]> {
   await ensureRequestTimeEnv();
   if (getDatabaseUrl() !== "") {
     const db = await getPool();
     return (
-      await withTimeout(db.query(text, params), "postgres query")
+      await withTimeout(db.query(text, params), "postgres query", timeoutMs)
     ).rows as T[];
   }
   const db = await getLocal();
