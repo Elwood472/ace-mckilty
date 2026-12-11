@@ -20,9 +20,17 @@ import {
 import type { Item } from "@/lib/types";
 import { CsrfField } from "@/components/csrf-field";
 import { Flash } from "@/components/flash";
+import {
+  categoryIdentityKey,
+  normalizeCategoryLabel,
+} from "@/lib/category";
 import type { ItemView, SortDir, SortKey } from "@/lib/types";
 import { NEW_GIFT_DAYS } from "@/lib/new-gift";
 import { safeExternalHref, shopperProductHref } from "@/lib/url-safety";
+
+function categorySectionLabel(raw: string | null | undefined): string {
+  return normalizeCategoryLabel(raw ?? "") || "Uncategorized";
+}
 
 const initial: ActionState = {};
 
@@ -461,12 +469,13 @@ export function ItemTable({
           </thead>
           <tbody>
             {items.map((item, index) => {
-              const catLabel = item.category?.trim() || "Uncategorized";
-              const prevLabel =
+              const catLabel = categorySectionLabel(item.category);
+              const prevKey =
                 index === 0
                   ? null
-                  : items[index - 1].category?.trim() || "Uncategorized";
-              const showCategoryBreak = index === 0 || catLabel !== prevLabel;
+                  : categoryIdentityKey(items[index - 1].category ?? "");
+              const showCategoryBreak =
+                index === 0 || categoryIdentityKey(item.category ?? "") !== prevKey;
               return (
                 <Fragment key={item.id}>
                   {showCategoryBreak ? (
@@ -516,12 +525,13 @@ export function ItemTable({
           />
         </div>
         {items.map((item, index) => {
-          const catLabel = item.category?.trim() || "Uncategorized";
-          const prevLabel =
+          const catLabel = categorySectionLabel(item.category);
+          const prevKey =
             index === 0
               ? null
-              : items[index - 1].category?.trim() || "Uncategorized";
-          const showCategoryBreak = index === 0 || catLabel !== prevLabel;
+              : categoryIdentityKey(items[index - 1].category ?? "");
+          const showCategoryBreak =
+            index === 0 || categoryIdentityKey(item.category ?? "") !== prevKey;
           const qtyLabel = itemQtyLabel(item, hidePurchases);
           const thumb = safeExternalHref(item.image_url);
           return (
@@ -639,10 +649,13 @@ export function AddItemForm({
   csrf,
   listId,
   members,
+  categories = [],
 }: {
   csrf: string;
   listId: string;
   members: { id: string; display_name: string }[];
+  /** Existing list categories for suggestions (already deduped). */
+  categories?: string[];
 }) {
   const [state, action, pending] = useActionState(createItem, initial);
   const [qtyMode, setQtyMode] = useState("1");
@@ -764,9 +777,18 @@ export function AddItemForm({
           id="category"
           name="category"
           className="field"
+          list="gift-category-suggestions"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
+          autoComplete="off"
         />
+        {categories.length > 0 ? (
+          <datalist id="gift-category-suggestions">
+            {categories.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        ) : null}
       </div>
       <div>
         <label className="label" htmlFor="price">
@@ -933,12 +955,15 @@ export function EditItemForm({
   item,
   members,
   initialViewerIds,
+  categories = [],
 }: {
   csrf: string;
   listId: string;
   item: Item;
   members: { id: string; display_name: string }[];
   initialViewerIds: string[];
+  /** Existing list categories for suggestions (already deduped). */
+  categories?: string[];
 }) {
   const [state, action, pending] = useActionState(updateItem, initial);
   const initialQtyMode =
@@ -1038,9 +1063,18 @@ export function EditItemForm({
           id="category"
           name="category"
           className="field"
+          list="gift-category-suggestions-edit"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
+          autoComplete="off"
         />
+        {categories.length > 0 ? (
+          <datalist id="gift-category-suggestions-edit">
+            {categories.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        ) : null}
       </div>
       <div>
         <label className="label" htmlFor="price">

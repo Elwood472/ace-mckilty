@@ -5,6 +5,7 @@ import { ensureCsrfToken } from "@/lib/csrf";
 import { sql } from "@/lib/db";
 import { requireAppUser } from "@/lib/session";
 import { canEditListItems } from "@/lib/authz";
+import { categoryToc } from "@/lib/items";
 import type { Item } from "@/lib/types";
 import { EditItemForm } from "../../../list-client";
 
@@ -51,6 +52,11 @@ export default async function EditGiftPage({ params }: Props) {
     [itemId],
   );
 
+  const toc = await categoryToc(listId, user.id, true);
+  const categories = toc
+    .map((c) => c.category)
+    .filter((c) => c !== "Uncategorized");
+
   return (
     <>
       <SiteHeader user={user} />
@@ -79,6 +85,7 @@ export default async function EditGiftPage({ params }: Props) {
               item={item}
               members={members}
               initialViewerIds={viewers.map((v) => v.user_id)}
+              categories={categories}
             />
           </div>
         </div>
