@@ -295,6 +295,7 @@ export default async function ListPage({ params, searchParams }: Props) {
                     categories={toc
                       .map((c) => c.category)
                       .filter((c) => c !== "Uncategorized")}
+                    sources={sources}
                   />
                 </div>
               </div>

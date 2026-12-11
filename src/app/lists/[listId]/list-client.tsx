@@ -24,12 +24,19 @@ import {
   categoryIdentityKey,
   normalizeCategoryLabel,
 } from "@/lib/category";
+import { sourceIdentityKey } from "@/lib/source";
 import type { ItemView, SortDir, SortKey } from "@/lib/types";
 import { NEW_GIFT_DAYS } from "@/lib/new-gift";
 import { safeExternalHref, shopperProductHref } from "@/lib/url-safety";
 
 function categorySectionLabel(raw: string | null | undefined): string {
   return normalizeCategoryLabel(raw ?? "") || "Uncategorized";
+}
+
+function canonicalSourceValue(raw: string, sources: string[]): string {
+  if (!raw) return "";
+  const key = sourceIdentityKey(raw);
+  return sources.find((s) => sourceIdentityKey(s) === key) ?? raw;
 }
 
 const initial: ActionState = {};
@@ -114,6 +121,7 @@ export function ListFilters({
   onlyNew: boolean;
   editMode?: boolean;
 }) {
+  const selectedSource = canonicalSourceValue(source, sources);
   return (
     <form
       method="get"
@@ -164,10 +172,15 @@ export function ListFilters({
         <label className="label" htmlFor="source">
           Store / source
         </label>
-        <select id="source" name="source" className="field" defaultValue={source}>
+        <select
+          id="source"
+          name="source"
+          className="field"
+          defaultValue={selectedSource}
+        >
           <option value="">Any store</option>
           {sources.map((s) => (
-            <option key={s} value={s}>
+            <option key={sourceIdentityKey(s)} value={s}>
               {s}
             </option>
           ))}
@@ -650,12 +663,15 @@ export function AddItemForm({
   listId,
   members,
   categories = [],
+  sources = [],
 }: {
   csrf: string;
   listId: string;
   members: { id: string; display_name: string }[];
   /** Existing list categories for suggestions (already deduped). */
   categories?: string[];
+  /** Existing list store/source labels for suggestions (already deduped). */
+  sources?: string[];
 }) {
   const [state, action, pending] = useActionState(createItem, initial);
   const [qtyMode, setQtyMode] = useState("1");
@@ -864,10 +880,19 @@ export function AddItemForm({
           id="source"
           name="source"
           className="field"
+          list="gift-source-suggestions"
           placeholder="Amazon (from URL if blank)"
           value={source}
           onChange={(e) => setSource(e.target.value)}
+          autoComplete="off"
         />
+        {sources.length > 0 ? (
+          <datalist id="gift-source-suggestions">
+            {sources.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+        ) : null}
       </div>
       <div className="sm:col-span-2">
         <label className="label" htmlFor="imageUrl">
@@ -956,6 +981,7 @@ export function EditItemForm({
   members,
   initialViewerIds,
   categories = [],
+  sources = [],
 }: {
   csrf: string;
   listId: string;
@@ -964,6 +990,8 @@ export function EditItemForm({
   initialViewerIds: string[];
   /** Existing list categories for suggestions (already deduped). */
   categories?: string[];
+  /** Existing list store/source labels for suggestions (already deduped). */
+  sources?: string[];
 }) {
   const [state, action, pending] = useActionState(updateItem, initial);
   const initialQtyMode =
@@ -1147,10 +1175,19 @@ export function EditItemForm({
           id="source"
           name="source"
           className="field"
+          list="gift-source-suggestions-edit"
           placeholder="Amazon (from URL if blank)"
           value={source}
           onChange={(e) => setSource(e.target.value)}
+          autoComplete="off"
         />
+        {sources.length > 0 ? (
+          <datalist id="gift-source-suggestions-edit">
+            {sources.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+        ) : null}
       </div>
       <div className="sm:col-span-2">
         <label className="label" htmlFor="imageUrl">

@@ -9,7 +9,13 @@ import {
   categoryIdentityKey,
   normalizeCategoryLabel,
 } from "./category";
+import { preferredFreeTextLabel } from "./free-text-label";
 import { IS_NEW_GIFT_SQL } from "./new-gift";
+import {
+  SOURCE_IDENTITY_SQL,
+  normalizeSourceLabel,
+  sourceIdentityKey,
+} from "./source";
 import type { ItemView, SortDir, SortKey } from "./types";
 
 type RawItem = {
@@ -130,8 +136,8 @@ export async function listVisibleItems(
     where.push(`i.price <= $${params.length}`);
   }
   if (filters.source) {
-    params.push(filters.source);
-    where.push(`i.source = $${params.length}`);
+    params.push(sourceIdentityKey(filters.source));
+    where.push(`${SOURCE_IDENTITY_SQL} = $${params.length}`);
   }
   if (filters.q) {
     params.push(`%${filters.q}%`);
@@ -228,6 +234,32 @@ export async function resolveListCategory(
   return rows[0]?.category ?? cleaned;
 }
 
+/**
+ * Prefer an already-used store spelling on this list when the typed/inferred
+ * source matches only by case/whitespace.
+ */
+export async function resolveListSource(
+  listId: string,
+  raw: string,
+): Promise<string> {
+  const cleaned = normalizeSourceLabel(raw);
+  if (!cleaned) return "";
+  const key = cleaned.toLowerCase();
+  const rows = await sql<{ source: string; n: number }>(
+    `select btrim(regexp_replace(source, '\\s+', ' ', 'g')) as source,
+            count(*)::int as n
+     from items
+     where list_id = $1
+       and deleted = false
+       and lower(btrim(regexp_replace(source, '\\s+', ' ', 'g'))) = $2
+     group by 1
+     order by n desc, source asc
+     limit 1`,
+    [listId, key],
+  );
+  return rows[0]?.source ?? cleaned;
+}
+
 export async function categoryToc(
   listId: string,
   viewerId: string,
@@ -249,20 +281,10 @@ export async function categoryToc(
     map.set(key, bucket);
   }
   return [...map.entries()]
-    .map(([, bucket]) => {
-      let category = "Uncategorized";
-      let best = -1;
-      for (const [label, n] of bucket.labels) {
-        if (
-          n > best ||
-          (n === best && label.localeCompare(category) < 0)
-        ) {
-          best = n;
-          category = label;
-        }
-      }
-      return { category, count: bucket.count };
-    })
+    .map(([, bucket]) => ({
+      category: preferredFreeTextLabel(bucket.labels) || "Uncategorized",
+      count: bucket.count,
+    }))
     .sort((a, b) => a.category.localeCompare(b.category));
 }
 
@@ -273,10 +295,17 @@ export async function listVisibleSources(
   asEditor = false,
 ): Promise<string[]> {
   const items = await listVisibleItems(listId, viewerId, { asEditor });
-  const sources = new Set<string>();
+  const map = new Map<string, Map<string, number>>();
   for (const item of items) {
-    const s = item.source?.trim();
-    if (s) sources.add(s);
+    const label = normalizeSourceLabel(item.source ?? "");
+    if (!label) continue;
+    const key = label.toLowerCase();
+    const labels = map.get(key) ?? new Map<string, number>();
+    labels.set(label, (labels.get(label) ?? 0) + 1);
+    map.set(key, labels);
   }
-  return [...sources].sort((a, b) => a.localeCompare(b));
+  return [...map.values()]
+    .map((labels) => preferredFreeTextLabel(labels) || "")
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
 }

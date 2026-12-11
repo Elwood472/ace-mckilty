@@ -3,21 +3,17 @@
  * whitespace as the same category so the sidebar and section breaks stay clean.
  */
 
-/** Collapse internal whitespace and trim. Empty input → "". */
-export function normalizeCategoryLabel(raw: string): string {
-  return String(raw ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+import {
+  freeTextIdentityKey,
+  freeTextIdentitySql,
+  normalizeFreeTextLabel,
+} from "./free-text-label";
 
-/** Case-insensitive identity key (also collapses whitespace). */
-export function categoryIdentityKey(raw: string): string {
-  return normalizeCategoryLabel(raw).toLowerCase();
-}
+export const normalizeCategoryLabel = normalizeFreeTextLabel;
+export const categoryIdentityKey = freeTextIdentityKey;
 
 /**
  * Postgres expression that matches {@link categoryIdentityKey} for column `i.category`.
  * Keep in sync with the TypeScript helper.
  */
-export const CATEGORY_IDENTITY_SQL =
-  "lower(btrim(regexp_replace(i.category, '\\s+', ' ', 'g')))";
+export const CATEGORY_IDENTITY_SQL = freeTextIdentitySql("i.category");
