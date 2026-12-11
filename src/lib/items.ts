@@ -211,6 +211,8 @@ export async function listVisibleItems(
 /**
  * Prefer an already-used spelling on this list when the typed category matches
  * only by case/whitespace, so variants collapse instead of proliferating.
+ * Existing rows are re-normalized so all-lower / all-upper labels upgrade to
+ * Proper Case while intentional mixed case is kept.
  */
 export async function resolveListCategory(
   listId: string,
@@ -218,7 +220,7 @@ export async function resolveListCategory(
 ): Promise<string> {
   const cleaned = normalizeCategoryLabel(raw);
   if (!cleaned) return "";
-  const key = cleaned.toLowerCase();
+  const key = categoryIdentityKey(cleaned);
   const rows = await sql<{ category: string; n: number }>(
     `select btrim(regexp_replace(category, '\\s+', ' ', 'g')) as category,
             count(*)::int as n
@@ -231,12 +233,13 @@ export async function resolveListCategory(
      limit 1`,
     [listId, key],
   );
-  return rows[0]?.category ?? cleaned;
+  return rows[0] ? normalizeCategoryLabel(rows[0].category) : cleaned;
 }
 
 /**
  * Prefer an already-used store spelling on this list when the typed/inferred
- * source matches only by case/whitespace.
+ * source matches only by case/whitespace. Re-normalize so Proper Case is the
+ * default and known brand spellings stay canonical.
  */
 export async function resolveListSource(
   listId: string,
@@ -244,7 +247,7 @@ export async function resolveListSource(
 ): Promise<string> {
   const cleaned = normalizeSourceLabel(raw);
   if (!cleaned) return "";
-  const key = cleaned.toLowerCase();
+  const key = sourceIdentityKey(cleaned);
   const rows = await sql<{ source: string; n: number }>(
     `select btrim(regexp_replace(source, '\\s+', ' ', 'g')) as source,
             count(*)::int as n
@@ -257,9 +260,8 @@ export async function resolveListSource(
      limit 1`,
     [listId, key],
   );
-  return rows[0]?.source ?? cleaned;
+  return rows[0] ? normalizeSourceLabel(rows[0].source) : cleaned;
 }
-
 export async function categoryToc(
   listId: string,
   viewerId: string,

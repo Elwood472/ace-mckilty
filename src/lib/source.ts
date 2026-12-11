@@ -4,9 +4,6 @@ import {
   normalizeFreeTextLabel,
 } from "./free-text-label";
 
-export const normalizeSourceLabel = normalizeFreeTextLabel;
-export const sourceIdentityKey = freeTextIdentityKey;
-
 /**
  * Postgres expression that matches {@link sourceIdentityKey} for column `i.source`.
  * Keep in sync with the TypeScript helper.
@@ -103,6 +100,35 @@ const SLD_ALIASES: Record<string, string> = {
   barnesandnoble: "Barnes & Noble",
   bandn: "Barnes & Noble",
 };
+
+/** Identity key → preferred store spelling for known brands. */
+const CANONICAL_STORE_BY_KEY = (() => {
+  const map = new Map<string, string>();
+  for (const brand of KNOWN_BRANDS) {
+    map.set(freeTextIdentityKey(brand.label), brand.label);
+  }
+  for (const [sld, label] of Object.entries(SLD_ALIASES)) {
+    map.set(sld, label);
+    map.set(freeTextIdentityKey(label), label);
+  }
+  return map;
+})();
+
+function canonicalStoreLabel(label: string): string | null {
+  return CANONICAL_STORE_BY_KEY.get(freeTextIdentityKey(label)) ?? null;
+}
+
+/**
+ * Whitespace + Proper Case by default; restore known brand spellings
+ * (eBay, PlayStation, …) when the identity matches.
+ */
+export function normalizeSourceLabel(raw: string): string {
+  const cleaned = normalizeFreeTextLabel(raw);
+  if (!cleaned) return "";
+  return canonicalStoreLabel(cleaned) ?? cleaned;
+}
+
+export const sourceIdentityKey = freeTextIdentityKey;
 
 function registrableSld(hostname: string): string {
   const host = hostname.toLowerCase().replace(/\.$/, "");
