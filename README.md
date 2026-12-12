@@ -30,3 +30,4 @@ With `DATABASE_URL` set (hosted Postgres), persistence is the remote database in
 - No HTTP data-import path; only `scripts/migrate.mjs` ships for schema apply
 - App-owned email/password auth (httpOnly session cookies, CSRF tokens on mutations)
 - Wish-list owners never receive purchase status in API/UI responses
+- Gift-add digests: due after each subscriber’s local send hour; released on signed-in page loads and via `POST /api/cron/gift-digest`. Bind `DIGEST_CRON_SECRET` on the app and the same value as a GitHub Actions secret so `.github/workflows/gift-digest-cron.yml` can wake the endpoint hourly.

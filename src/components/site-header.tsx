@@ -4,6 +4,7 @@ import { signOut } from "@/app/actions/auth";
 import { CsrfField } from "@/components/csrf-field";
 import { QuietWaves } from "@/components/quiet-waves";
 import { ensureCsrfToken } from "@/lib/csrf";
+import { kickDueGiftDigests } from "@/lib/gift-digest";
 import { pickHeaderBanner } from "@/lib/header-banner";
 
 /**
@@ -24,6 +25,8 @@ export async function SiteHeader({
   const giftsHome = user ? "/dashboard" : "/gifts";
   const csrf = user ? await ensureCsrfToken() : "";
   const banner = pickHeaderBanner();
+  // Any signed-in page can release digests that became due after send_hour.
+  if (user) kickDueGiftDigests();
 
   return (
     <>
