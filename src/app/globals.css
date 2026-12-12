@@ -295,35 +295,6 @@ a.btn:hover {
   text-decoration: none;
 }
 
-.site-header-banner {
-  /* Offset ≈ brand name width so art sits to the right of the title */
-  margin-left: 9.5rem;
-  width: 160px;
-  height: 72px;
-  max-height: 72px;
-  overflow: hidden;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-start;
-  position: relative;
-  z-index: 3;
-  pointer-events: none;
-  flex-shrink: 0;
-}
-
-.site-header-banner img {
-  display: block;
-  max-width: 100%;
-  max-height: 72px;
-  width: auto;
-  height: auto;
-  object-fit: contain;
-  object-position: left bottom;
-  /* Forearm sits on the header / page rule from above */
-  margin-bottom: 0;
-  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.05));
-}
-
 .site-header-nav {
   padding-bottom: 10px;
   font-size: 12px;
@@ -1045,17 +1016,6 @@ a.btn:hover {
     font-size: 16px;
   }
 
-  .site-header-banner {
-    margin-left: 0;
-    width: 100px;
-    height: 48px;
-    max-height: 48px;
-  }
-
-  .site-header-banner img {
-    max-height: 48px;
-  }
-
   .site-header-nav {
     text-align: left;
     padding-bottom: 10px;
@@ -1179,10 +1139,6 @@ a.btn:hover {
 }
 
 @media (max-width: 480px) {
-  .site-header-banner {
-    display: none;
-  }
-
   .gift-thumb {
     width: 56px;
     height: 56px;

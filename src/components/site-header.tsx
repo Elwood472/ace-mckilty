@@ -5,14 +5,11 @@ import { CsrfField } from "@/components/csrf-field";
 import { QuietWaves } from "@/components/quiet-waves";
 import { ensureCsrfToken } from "@/lib/csrf";
 import { kickDueGiftDigests } from "@/lib/gift-digest";
-import { pickHeaderBanner } from "@/lib/header-banner";
 
 /**
  * Gift Registry chrome under Ace McKilty.
  * Brand mark links to the public hub (`/`); Gift Registry home is `/gifts` or `/dashboard`.
- *
- * Header art: small transparent cutout on the header/page border.
- * Random from the default pool; holiday sets override when they have images.
+ * The navy AM mark is the header brand. No rotating or holiday art.
  */
 export async function SiteHeader({
   user,
@@ -24,7 +21,6 @@ export async function SiteHeader({
 }) {
   const giftsHome = user ? "/dashboard" : "/gifts";
   const csrf = user ? await ensureCsrfToken() : "";
-  const banner = pickHeaderBanner();
   // Any signed-in page can release digests that became due after send_hour.
   if (user) kickDueGiftDigests();
 
@@ -60,16 +56,6 @@ export async function SiteHeader({
                   </Link>
                 ) : null}
               </div>
-            </div>
-
-            <div className="site-header-banner" aria-hidden="true">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={banner.src}
-                alt=""
-                width={160}
-                height={72}
-              />
             </div>
           </div>
 
