@@ -329,8 +329,23 @@ async function markSent(userId: string, dateKey: string): Promise<void> {
 }
 
 /**
+ * Fire-and-forget entry point for page loads. Digests are due after each
+ * subscriber's local send_hour; without an external cron they only go out
+ * when someone hits the app. Safe to call on every authenticated page.
+ */
+export function kickDueGiftDigests(): void {
+  void runDueGiftDigests().catch((err) => {
+    console.error("[gift-digest] kick failed", err);
+  });
+}
+
+/**
  * Send due digests. Safe to call often — uses an advisory lock and
  * last_sent_on so each subscriber gets at most one send per local day.
+ *
+ * Timing: a digest is eligible once local time is at/after `send_hour` and
+ * `last_sent_on` is not today. Something must invoke this (page load or
+ * POST /api/cron/gift-digest) — there is no in-process wall clock.
  */
 export async function runDueGiftDigests(
   now: Date = new Date(),

@@ -16,10 +16,7 @@ import {
   FindByEmailForm,
   InviteMyListForm,
 } from "./forms";
-import {
-  listDigestSubscriptionIds,
-  runDueGiftDigests,
-} from "@/lib/gift-digest";
+import { listDigestSubscriptionIds } from "@/lib/gift-digest";
 
 export default async function DashboardPage() {
   const user = await requireAppUser();
@@ -33,10 +30,7 @@ export default async function DashboardPage() {
     listDigestSubscriptionIds(user.id),
   ]);
 
-  // Opportunistic daily digests (family-scale traffic; cron route also available).
-  void runDueGiftDigests().catch((err) => {
-    console.error("[gift-digest] opportunistic run failed", err);
-  });
+  // Digests are kicked from SiteHeader on any signed-in page (and via cron).
 
   const incoming = await sql<{
     id: string;

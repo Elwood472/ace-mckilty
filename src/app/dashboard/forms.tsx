@@ -298,6 +298,13 @@ export function DigestPrefsForm({
         birthday (lead days) and/or Dec&nbsp;1–24. Turn on year-round to get
         adds anytime. Quiet days send nothing.
       </p>
+      <p style={{ fontSize: 13, color: "#444", margin: "0 0 8px" }}>
+        <b>Send hour</b> is the earliest local time. The email actually goes out
+        the first time someone opens this site after that hour, or when the
+        scheduled hourly cron hits{" "}
+        <code style={{ fontSize: 12 }}>/api/cron/gift-digest</code>. Without the
+        cron, a quiet morning until 11am means the mail waits until then.
+      </p>
       <label className="label" htmlFor="digest-tz">
         Time zone
       </label>

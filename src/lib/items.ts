@@ -274,8 +274,8 @@ export async function categoryToc(
     { labels: Map<string, number>; count: number }
   >();
   for (const item of items) {
+    const key = categoryIdentityKey(item.category);
     const label = normalizeCategoryLabel(item.category);
-    const key = label ? label.toLowerCase() : "";
     const bucket = map.get(key) ?? { labels: new Map(), count: 0 };
     const display = label || "Uncategorized";
     bucket.labels.set(display, (bucket.labels.get(display) ?? 0) + 1);

@@ -30,8 +30,9 @@ export default async function SettingsPage() {
           Settings
         </h1>
         <p style={{ color: "#555", maxWidth: 560 }}>
-          Choose when gift-add emails go out. Subscribe to people on Home under
-          Email alerts.
+          Choose the earliest hour for gift-add emails. Subscribe to people on
+          Home under Email alerts. Delivery needs a site visit or the hourly
+          cron after that hour.
         </p>
 
         <div className="panel" style={{ marginTop: 16, maxWidth: 560 }}>

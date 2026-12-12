@@ -89,6 +89,19 @@ const FAQS: { id: string; q: string; a: ReactNode }[] = [
     ),
   },
   {
+    id: "digest",
+    q: "When does the daily gift-add email send?",
+    a: (
+      <>
+        Your Settings send hour is the earliest local time. The email goes out
+        once per day after that hour, either when someone opens the site or when
+        the hourly cron calls the digest endpoint. If nobody hits the app until
+        mid-morning, the mail waits until then — it is not a guaranteed
+        clock-strike send by itself.
+      </>
+    ),
+  },
+  {
     id: "schedule",
     q: "What does “Show to others starting” mean?",
     a: (
