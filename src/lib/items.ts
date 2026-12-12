@@ -4,7 +4,18 @@ import {
   getListOwnerIds,
   hidesPurchaseSpoilers,
 } from "./authz";
+import {
+  CATEGORY_IDENTITY_SQL,
+  categoryIdentityKey,
+  normalizeCategoryLabel,
+} from "./category";
+import { preferredFreeTextLabel } from "./free-text-label";
 import { IS_NEW_GIFT_SQL } from "./new-gift";
+import {
+  SOURCE_IDENTITY_SQL,
+  normalizeSourceLabel,
+  sourceIdentityKey,
+} from "./source";
 import type { ItemView, SortDir, SortKey } from "./types";
 
 type RawItem = {
@@ -53,7 +64,7 @@ function sortClause(sort: SortKey = "category", dir: SortDir = "asc"): string {
   // Default (and category sorts): category, then alphabetical by title.
   // Other primary columns still break ties by title A→Z.
   if (sort === "category" || !allowed[sort]) {
-    return `lower(i.category) ${d}, lower(i.title) asc`;
+    return `${CATEGORY_IDENTITY_SQL} ${d}, lower(i.title) asc`;
   }
   if (sort === "title") {
     return `lower(i.title) ${d}`;
@@ -109,8 +120,12 @@ export async function listVisibleItems(
     where.push(`(${IS_NEW_GIFT_SQL})`);
   }
   if (filters.category != null) {
-    params.push(filters.category);
-    where.push(`i.category = $${params.length}`);
+    if (filters.category === "") {
+      where.push(`btrim(i.category) = ''`);
+    } else {
+      params.push(categoryIdentityKey(filters.category));
+      where.push(`${CATEGORY_IDENTITY_SQL} = $${params.length}`);
+    }
   }
   if (filters.minPrice != null && !Number.isNaN(filters.minPrice)) {
     params.push(filters.minPrice);
@@ -121,8 +136,8 @@ export async function listVisibleItems(
     where.push(`i.price <= $${params.length}`);
   }
   if (filters.source) {
-    params.push(filters.source);
-    where.push(`i.source = $${params.length}`);
+    params.push(sourceIdentityKey(filters.source));
+    where.push(`${SOURCE_IDENTITY_SQL} = $${params.length}`);
   }
   if (filters.q) {
     params.push(`%${filters.q}%`);
@@ -193,19 +208,83 @@ export async function listVisibleItems(
   return views;
 }
 
+/**
+ * Prefer an already-used spelling on this list when the typed category matches
+ * only by case/whitespace, so variants collapse instead of proliferating.
+ */
+export async function resolveListCategory(
+  listId: string,
+  raw: string,
+): Promise<string> {
+  const cleaned = normalizeCategoryLabel(raw);
+  if (!cleaned) return "";
+  const key = cleaned.toLowerCase();
+  const rows = await sql<{ category: string; n: number }>(
+    `select btrim(regexp_replace(category, '\\s+', ' ', 'g')) as category,
+            count(*)::int as n
+     from items
+     where list_id = $1
+       and deleted = false
+       and lower(btrim(regexp_replace(category, '\\s+', ' ', 'g'))) = $2
+     group by 1
+     order by n desc, category asc
+     limit 1`,
+    [listId, key],
+  );
+  return rows[0]?.category ?? cleaned;
+}
+
+/**
+ * Prefer an already-used store spelling on this list when the typed/inferred
+ * source matches only by case/whitespace.
+ */
+export async function resolveListSource(
+  listId: string,
+  raw: string,
+): Promise<string> {
+  const cleaned = normalizeSourceLabel(raw);
+  if (!cleaned) return "";
+  const key = cleaned.toLowerCase();
+  const rows = await sql<{ source: string; n: number }>(
+    `select btrim(regexp_replace(source, '\\s+', ' ', 'g')) as source,
+            count(*)::int as n
+     from items
+     where list_id = $1
+       and deleted = false
+       and lower(btrim(regexp_replace(source, '\\s+', ' ', 'g'))) = $2
+     group by 1
+     order by n desc, source asc
+     limit 1`,
+    [listId, key],
+  );
+  return rows[0]?.source ?? cleaned;
+}
+
 export async function categoryToc(
   listId: string,
   viewerId: string,
   asEditor = false,
 ): Promise<{ category: string; count: number }[]> {
   const items = await listVisibleItems(listId, viewerId, { asEditor });
-  const map = new Map<string, number>();
+  // key → { preferred label, label tallies, total count }
+  const map = new Map<
+    string,
+    { labels: Map<string, number>; count: number }
+  >();
   for (const item of items) {
-    const key = item.category.trim() || "Uncategorized";
-    map.set(key, (map.get(key) ?? 0) + 1);
+    const label = normalizeCategoryLabel(item.category);
+    const key = label ? label.toLowerCase() : "";
+    const bucket = map.get(key) ?? { labels: new Map(), count: 0 };
+    const display = label || "Uncategorized";
+    bucket.labels.set(display, (bucket.labels.get(display) ?? 0) + 1);
+    bucket.count += 1;
+    map.set(key, bucket);
   }
   return [...map.entries()]
-    .map(([category, count]) => ({ category, count }))
+    .map(([, bucket]) => ({
+      category: preferredFreeTextLabel(bucket.labels) || "Uncategorized",
+      count: bucket.count,
+    }))
     .sort((a, b) => a.category.localeCompare(b.category));
 }
 
@@ -216,10 +295,17 @@ export async function listVisibleSources(
   asEditor = false,
 ): Promise<string[]> {
   const items = await listVisibleItems(listId, viewerId, { asEditor });
-  const sources = new Set<string>();
+  const map = new Map<string, Map<string, number>>();
   for (const item of items) {
-    const s = item.source?.trim();
-    if (s) sources.add(s);
+    const label = normalizeSourceLabel(item.source ?? "");
+    if (!label) continue;
+    const key = label.toLowerCase();
+    const labels = map.get(key) ?? new Map<string, number>();
+    labels.set(label, (labels.get(label) ?? 0) + 1);
+    map.set(key, labels);
   }
-  return [...sources].sort((a, b) => a.localeCompare(b));
+  return [...map.values()]
+    .map((labels) => preferredFreeTextLabel(labels) || "")
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
 }

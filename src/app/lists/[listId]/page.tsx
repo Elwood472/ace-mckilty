@@ -11,6 +11,7 @@ import {
   isListOwner,
   normalizeListAccessRole,
 } from "@/lib/authz";
+import { categoryIdentityKey } from "@/lib/category";
 import { categoryToc, listVisibleItems, listVisibleSources } from "@/lib/items";
 import { formatMd } from "@/lib/dates";
 import type { SortDir, SortKey } from "@/lib/types";
@@ -239,11 +240,15 @@ export default async function ListPage({ params, searchParams }: Props) {
                   {toc.map((c) => {
                     const catValue =
                       c.category === "Uncategorized" ? "__none__" : c.category;
+                    const tocKey =
+                      c.category === "Uncategorized"
+                        ? ""
+                        : categoryIdentityKey(c.category);
                     const active =
-                      (c.category === "Uncategorized" && category === "") ||
-                      category === c.category;
+                      category !== null &&
+                      categoryIdentityKey(category) === tocKey;
                     return (
-                      <li key={c.category}>
+                      <li key={tocKey || "__none__"}>
                         <Link
                           href={`/lists/${listId}?category=${encodeURIComponent(catValue)}${modeQuery ? `&${modeQuery}` : ""}`}
                         >
@@ -287,6 +292,10 @@ export default async function ListPage({ params, searchParams }: Props) {
                     csrf={csrf}
                     listId={listId}
                     members={addFormMembers}
+                    categories={toc
+                      .map((c) => c.category)
+                      .filter((c) => c !== "Uncategorized")}
+                    sources={sources}
                   />
                 </div>
               </div>

@@ -1,3 +1,18 @@
+import {
+  freeTextIdentityKey,
+  freeTextIdentitySql,
+  normalizeFreeTextLabel,
+} from "./free-text-label";
+
+export const normalizeSourceLabel = normalizeFreeTextLabel;
+export const sourceIdentityKey = freeTextIdentityKey;
+
+/**
+ * Postgres expression that matches {@link sourceIdentityKey} for column `i.source`.
+ * Keep in sync with the TypeScript helper.
+ */
+export const SOURCE_IDENTITY_SQL = freeTextIdentitySql("i.source");
+
 /** Marketing / locale left-labels — not the brand. */
 const SKIP_LABELS = new Set([
   "www",
@@ -151,7 +166,7 @@ export function inferSourceFromUrl(url: string): string {
 }
 
 export function resolveSource(explicit: string, url: string): string {
-  const e = explicit.trim();
+  const e = normalizeSourceLabel(explicit);
   if (e) return e;
-  return inferSourceFromUrl(url);
+  return normalizeSourceLabel(inferSourceFromUrl(url));
 }

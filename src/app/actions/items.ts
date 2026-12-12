@@ -14,6 +14,7 @@ import {
 } from "@/lib/authz";
 import { resolveSource } from "@/lib/source";
 import { autofillFromGiftUrl, type AutofillResult } from "@/lib/autofill";
+import { resolveListCategory, resolveListSource } from "@/lib/items";
 import { normalizeStoredHttpUrl } from "@/lib/url-safety";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkClientIpRateLimit } from "@/lib/client-ip";
@@ -86,8 +87,11 @@ export async function createItem(
     if (urlRaw && !url) {
       return { error: "Gift link must be a full http(s) URL." };
     }
-    const category = s(formData, "category");
-    const source = resolveSource(s(formData, "source"), url);
+    const category = await resolveListCategory(listId, s(formData, "category"));
+    const source = await resolveListSource(
+      listId,
+      resolveSource(s(formData, "source"), url),
+    );
     const imageUrlRaw = s(formData, "imageUrl");
     const imageUrl = normalizeStoredHttpUrl(imageUrlRaw);
     if (imageUrlRaw && !imageUrl) {
@@ -190,8 +194,11 @@ export async function updateItem(
     if (urlRaw && !url) {
       return { error: "Gift link must be a full http(s) URL." };
     }
-    const category = s(formData, "category");
-    const source = resolveSource(s(formData, "source"), url);
+    const category = await resolveListCategory(listId, s(formData, "category"));
+    const source = await resolveListSource(
+      listId,
+      resolveSource(s(formData, "source"), url),
+    );
     const imageUrlRaw = s(formData, "imageUrl");
     const imageUrl = normalizeStoredHttpUrl(imageUrlRaw);
     if (imageUrlRaw && !imageUrl) {
