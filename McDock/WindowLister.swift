@@ -234,16 +234,11 @@ enum AccessibilityClient {
     }
 
     private static func axElements(_ value: CFTypeRef) -> [AXUIElement] {
-        if let elements = value as? [AXUIElement], !elements.isEmpty {
-            return elements
-        }
         guard CFGetTypeID(value) == CFArrayGetTypeID() else { return [] }
         let array = unsafeBitCast(value, to: CFArray.self)
         return (0..<CFArrayGetCount(array)).compactMap { index in
             guard let pointer = CFArrayGetValueAtIndex(array, index) else { return nil }
-            let object = Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue()
-            if let element = object as? AXUIElement { return element }
-            return Unmanaged<AXUIElement>.fromOpaque(Unmanaged.passUnretained(object).toOpaque()).takeUnretainedValue()
+            return Unmanaged<AXUIElement>.fromOpaque(pointer).takeUnretainedValue()
         }
     }
 
