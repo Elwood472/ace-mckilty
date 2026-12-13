@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Per-Screen Dock</string>
+	<string>McDock</string>
 	<key>CFBundleExecutable</key>
-	<string>PerScreenDock</string>
+	<string>McDock</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.perscreendock.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Per-Screen Dock</string>
+	<string>McDock</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -27,8 +27,8 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSAccessibilityUsageDescription</key>
-	<string>Per-Screen Dock needs Accessibility to see which windows are on each display, to focus them, and to move them when you drag an icon to another screen.</string>
+	<string>McDock needs Accessibility to see which windows are on each display, to focus them, and to move them when you drag an icon to another screen.</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Per-Screen Dock needs Screen Recording so an app's icon can follow its window onto another display while you are still dragging it.</string>
+	<string>McDock needs Screen Recording so an app's icon can follow its window onto another display while you are still dragging it.</string>
 </dict>
 </plist>

@@ -10,7 +10,7 @@ struct MenuContent: View {
         Divider()
         Toggle("Hide the macOS Dock", isOn: $model.hideSystemDock)
         Divider()
-        Button("Quit Per-Screen Dock") { NSApp.terminate(nil) }
+        Button("Quit McDock") { NSApp.terminate(nil) }
     }
 }
 
@@ -61,7 +61,7 @@ struct SetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Per-Screen Dock")
+            Text("McDock")
                 .font(.title2.weight(.semibold))
             Text("Each display gets a dock that lists only the apps with a window on that display. Drag a window to another monitor and its icon follows. Drag an icon onto another dock and the windows on this display move with it.")
                 .fixedSize(horizontal: false, vertical: true)
@@ -83,7 +83,7 @@ struct SetupView: View {
                 action: model.requestScreenCapture
             )
             if model.screenCaptureNeedsRestart {
-                Text("Screen Recording is allowed. Quit and reopen Per-Screen Dock so the icons can follow a window as you drag it.")
+                Text("Screen Recording is allowed. Quit and reopen McDock so the icons can follow a window as you drag it.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -146,7 +146,7 @@ final class SetupPresenter {
         if window == nil {
             let host = NSHostingController(rootView: SetupView())
             let window = NSWindow(contentViewController: host)
-            window.title = "Per-Screen Dock"
+            window.title = "McDock"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 480, height: 420))

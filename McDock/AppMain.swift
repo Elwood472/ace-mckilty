@@ -6,7 +6,7 @@ struct PerScreenDockApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        MenuBarExtra("Per-Screen Dock", systemImage: "dock.rectangle") {
+        MenuBarExtra("McDock", systemImage: "dock.rectangle") {
             MenuContent()
         }
         Settings {

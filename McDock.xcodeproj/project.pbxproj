@@ -7,26 +7,26 @@
 	objects = {
 
 /* Begin PBXFileReference section */
-		A10000000000000000000004 /* PerScreenDock.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PerScreenDock.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000004 /* McDock.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = McDock.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		A10000000000000000000010 /* Exceptions for "PerScreenDock" folder in "PerScreenDock" target */ = {
+		A10000000000000000000010 /* Exceptions for "McDock" folder in "McDock" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
 			);
-			target = A10000000000000000000006 /* PerScreenDock */;
+			target = A10000000000000000000006 /* McDock */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A10000000000000000000005 /* PerScreenDock */ = {
+		A10000000000000000000005 /* McDock */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				A10000000000000000000010 /* Exceptions for "PerScreenDock" folder in "PerScreenDock" target */,
+				A10000000000000000000010 /* Exceptions for "McDock" folder in "McDock" target */,
 			);
-			path = PerScreenDock;
+			path = McDock;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -45,7 +45,7 @@
 		A10000000000000000000002 = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000005 /* PerScreenDock */,
+				A10000000000000000000005 /* McDock */,
 				A10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -53,7 +53,7 @@
 		A10000000000000000000003 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000004 /* PerScreenDock.app */,
+				A10000000000000000000004 /* McDock.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -61,9 +61,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A10000000000000000000006 /* PerScreenDock */ = {
+		A10000000000000000000006 /* McDock */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A1000000000000000000000B /* Build configuration list for PBXNativeTarget "PerScreenDock" */;
+			buildConfigurationList = A1000000000000000000000B /* Build configuration list for PBXNativeTarget "McDock" */;
 			buildPhases = (
 				A10000000000000000000007 /* Sources */,
 				A10000000000000000000008 /* Frameworks */,
@@ -74,13 +74,13 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				A10000000000000000000005 /* PerScreenDock */,
+				A10000000000000000000005 /* McDock */,
 			);
-			name = PerScreenDock;
+			name = McDock;
 			packageProductDependencies = (
 			);
-			productName = PerScreenDock;
-			productReference = A10000000000000000000004 /* PerScreenDock.app */;
+			productName = McDock;
+			productReference = A10000000000000000000004 /* McDock.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -98,7 +98,7 @@
 					};
 				};
 			};
-			buildConfigurationList = A1000000000000000000000A /* Build configuration list for PBXProject "PerScreenDock" */;
+			buildConfigurationList = A1000000000000000000000A /* Build configuration list for PBXProject "McDock" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -112,7 +112,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				A10000000000000000000006 /* PerScreenDock */,
+				A10000000000000000000006 /* McDock */,
 			);
 		};
 /* End PBXProject section */
@@ -187,7 +187,7 @@
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_PREVIEWS = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = PerScreenDock/Info.plist;
+				INFOPLIST_FILE = McDock/Info.plist;
 				INFOPLIST_KEY_LSUIElement = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -215,7 +215,7 @@
 				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_PREVIEWS = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = PerScreenDock/Info.plist;
+				INFOPLIST_FILE = McDock/Info.plist;
 				INFOPLIST_KEY_LSUIElement = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -234,7 +234,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A1000000000000000000000A /* Build configuration list for PBXProject "PerScreenDock" */ = {
+		A1000000000000000000000A /* Build configuration list for PBXProject "McDock" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A1000000000000000000000C /* Debug */,
@@ -243,7 +243,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A1000000000000000000000B /* Build configuration list for PBXNativeTarget "PerScreenDock" */ = {
+		A1000000000000000000000B /* Build configuration list for PBXNativeTarget "McDock" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A1000000000000000000000E /* Debug */,

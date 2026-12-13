@@ -1,4 +1,4 @@
-# Per-Screen Dock
+# McDock
 
 A menu-bar app for an iMac with more than one display. Each screen gets its own dock, and that dock lists only the apps that have a window there.
 
@@ -8,13 +8,13 @@ macOS itself keeps a single Dock. This app draws its own.
 
 ## Run it
 
-Open `../PerScreenDock.xcodeproj` in Xcode and press Run. The app needs macOS 14 or later.
+Open `../McDock.xcodeproj` in Xcode and press Run. The app needs macOS 14 or later.
 
 Or, from this folder:
 
 ```bash
 ./build.sh
-open PerScreenDock.app
+open McDock.app
 ```
 
 The first window asks for two permissions:
@@ -32,6 +32,6 @@ Turn on **Hide the macOS Dock while this app is running** if you do not want two
 - Minimized windows stay on the dock of the display they came from. Click the dimmed icon to open one there.
 - The menu-bar icon opens Settings, where you can change icon size, magnification, and which edge the docks sit on.
 
-Launch at login works best after you move `PerScreenDock.app` to `/Applications`.
+Launch at login works best after you move `McDock.app` to `/Applications`.
 
-If a rebuild makes the app stop seeing windows, open System Settings, Privacy & Security, and turn Accessibility and Screen Recording off and on again for Per-Screen Dock. macOS ties those permissions to the app’s signature, and a local rebuild changes it.
+If a rebuild makes the app stop seeing windows, open System Settings, Privacy & Security, and turn Accessibility and Screen Recording off and on again for McDock. macOS ties those permissions to the app’s signature, and a local rebuild changes it.

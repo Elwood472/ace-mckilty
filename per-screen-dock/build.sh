@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds PerScreenDock.app. Requires Xcode or the Xcode command line tools.
+# Builds McDock.app. Requires Xcode or the Xcode command line tools.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -10,13 +10,13 @@ fi
 
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
 MIN=14.0
-APP="PerScreenDock.app"
-BIN="$APP/Contents/MacOS/PerScreenDock"
+APP="McDock.app"
+BIN="$APP/Contents/MacOS/McDock"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$APP/Contents/MacOS"
-SOURCES=(../PerScreenDock/*.swift)
+SOURCES=(../McDock/*.swift)
 
 compile() {
   local arch="$1"
@@ -47,7 +47,7 @@ else
   exit 1
 fi
 
-cp ../PerScreenDock/Info.plist "$APP/Contents/Info.plist"
+cp ../McDock/Info.plist "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"
 echo "Built $APP"
 echo "Open it with: open $APP"
