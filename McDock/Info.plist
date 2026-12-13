@@ -8,6 +8,8 @@
 	<string>McDock</string>
 	<key>CFBundleExecutable</key>
 	<string>McDock</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.mcdock.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>

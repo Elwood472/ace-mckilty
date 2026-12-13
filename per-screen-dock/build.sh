@@ -15,7 +15,7 @@ BIN="$APP/Contents/MacOS/McDock"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 SOURCES=(../McDock/*.swift)
 
 compile() {
@@ -48,6 +48,7 @@ else
 fi
 
 cp ../McDock/Info.plist "$APP/Contents/Info.plist"
+cp ../McDock/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$APP"
 echo "Built $APP"
 echo "Open it with: open $APP"

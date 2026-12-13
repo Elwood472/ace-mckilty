@@ -28,6 +28,14 @@ hdiutil attach "$RW" -mountpoint "$MOUNT" -nobrowse >/dev/null
 ATTACHED=1
 cp -R "McDock.app" "$MOUNT/McDock.app"
 ln -s /Applications "$MOUNT/Applications"
+# The disk image itself uses the same icon. The app already carries it
+# from build.sh, which is what Finder shows for McDock.app on the image.
+if [[ -f "$MOUNT/McDock.app/Contents/Resources/AppIcon.icns" ]]; then
+  cp "$MOUNT/McDock.app/Contents/Resources/AppIcon.icns" "$MOUNT/.VolumeIcon.icns"
+  if command -v SetFile >/dev/null 2>&1; then
+    SetFile -a C "$MOUNT"
+  fi
+fi
 sync
 hdiutil detach "$MOUNT" >/dev/null
 ATTACHED=0
