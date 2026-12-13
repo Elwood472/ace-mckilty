@@ -17,6 +17,13 @@ Or, from this folder:
 open McDock.app
 ```
 
+Or build a disk image you can drag into Applications. This signs the app on your Mac. It does not need a paid Apple Developer account:
+
+```bash
+./make-dmg.sh
+open McDock.dmg
+```
+
 The first window asks for two permissions:
 
 - **Accessibility**, so it can see which windows are on each display, bring one forward, and move windows when you drag an icon.
