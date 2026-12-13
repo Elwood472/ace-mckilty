@@ -145,10 +145,17 @@ final class DockModel: ObservableObject {
         RunLoop.main.add(timer, forMode: .common)
         poll = timer
 
-        if !defaults.bool(forKey: Keys.didFinishSetup) || !AXIsProcessTrusted() {
+        let trusted = AXIsProcessTrusted()
+        accessibilityTrusted = trusted
+        if !defaults.bool(forKey: Keys.didFinishSetup) || !trusted {
             showSetup()
         } else {
             applyHidePolicy()
+        }
+        // Same bundle id as PerScreenDock kept the old TCC row, so macOS would
+        // not prompt for McDock.app and toggling that row left Start disabled.
+        if !trusted {
+            _ = AccessibilityClient.prompt()
         }
         refresh()
     }

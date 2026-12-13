@@ -68,12 +68,18 @@ struct SetupView: View {
 
             permissionRow(
                 title: "Accessibility",
-                detail: "Required, to see windows and to move them.",
+                detail: "Required, to see windows and to move them. Start stays off until this is allowed for McDock.",
                 granted: model.accessibilityTrusted,
                 actionTitle: model.accessibilityTrusted ? "Allowed" : "Allow",
                 enabled: !model.accessibilityTrusted,
                 action: model.requestAccessibility
             )
+            if !model.accessibilityTrusted {
+                Text("The Per-Screen Dock switch is the previous app. Turning it on does not start McDock. Remove that row with the minus button if it is still listed, allow McDock, then quit and reopen if Start stays off.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             permissionRow(
                 title: "Screen Recording",
                 detail: "So the icon follows a window while you are still dragging it. macOS applies this after you quit and reopen.",
@@ -149,7 +155,7 @@ final class SetupPresenter {
             window.title = "McDock"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
-            window.setContentSize(NSSize(width: 480, height: 420))
+            window.setContentSize(NSSize(width: 480, height: 560))
             self.window = window
         }
         window?.center()

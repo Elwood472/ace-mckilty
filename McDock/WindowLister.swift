@@ -148,9 +148,22 @@ enum AccessibilityClient {
 
     @discardableResult
     static func prompt() -> Bool {
+        // A menu-bar app (LSUIElement / accessory) does not get the system
+        // Accessibility dialog. Become a normal app long enough for it to show.
+        let accessory = NSApp.activationPolicy() != .regular
+        if accessory {
+            NSApp.setActivationPolicy(.regular)
+        }
+        NSApp.activate()
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let options = [key: true] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
+        let trusted = AXIsProcessTrustedWithOptions(options)
+        if accessory {
+            DispatchQueue.main.async {
+                NSApp.setActivationPolicy(.accessory)
+            }
+        }
+        return trusted
     }
 
     static func windows(for pid: pid_t) -> [AXWindow] {

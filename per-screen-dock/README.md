@@ -34,4 +34,4 @@ Turn on **Hide the macOS Dock while this app is running** if you do not want two
 
 Launch at login works best after you move `McDock.app` to `/Applications`.
 
-If a rebuild makes the app stop seeing windows, open System Settings, Privacy & Security, and turn Accessibility and Screen Recording off and on again for McDock. macOS ties those permissions to the app’s signature, and a local rebuild changes it.
+Start stays off until Accessibility is allowed for McDock. The old Per-Screen Dock switch does not grant this app. In System Settings, Privacy & Security, Accessibility, remove the Per-Screen Dock row with the minus button if it is still there, then allow McDock. Quit and reopen if Start stays off after that. Screen Recording is separate: after allowing it, quit and reopen so icons can follow a window while you drag. A rebuild changes the ad-hoc signature, so those permissions may need to be removed and allowed again.
