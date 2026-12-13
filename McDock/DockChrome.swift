@@ -1,7 +1,7 @@
 import AppKit
 
 extension NSPasteboard.PasteboardType {
-    static let perScreenDockApp = NSPasteboard.PasteboardType("com.perscreendock.app")
+    static let mcDockApp = NSPasteboard.PasteboardType("com.mcdock.app")
 }
 
 final class DockPanelController {
@@ -144,7 +144,7 @@ final class DockBarView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         addSubview(nameLabel)
-        registerForDraggedTypes([.perScreenDockApp])
+        registerForDraggedTypes([.mcDockApp])
         let tracking = NSTrackingArea(
             rect: bounds,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -194,7 +194,7 @@ final class DockBarView: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         dropHighlight = false
         needsDisplay = true
-        guard let raw = sender.draggingPasteboard.string(forType: .perScreenDockApp) else { return false }
+        guard let raw = sender.draggingPasteboard.string(forType: .mcDockApp) else { return false }
         let parts = raw.split(separator: "|")
         guard parts.count == 2, let pid = pid_t(parts[0]), let source = CGDirectDisplayID(parts[1]) else {
             return false
@@ -475,7 +475,7 @@ final class DockBarView: NSView {
     }
 
     private func sourceDisplay(_ sender: NSDraggingInfo) -> CGDirectDisplayID? {
-        guard let raw = sender.draggingPasteboard.string(forType: .perScreenDockApp) else { return nil }
+        guard let raw = sender.draggingPasteboard.string(forType: .mcDockApp) else { return nil }
         let parts = raw.split(separator: "|")
         guard parts.count == 2 else { return nil }
         return CGDirectDisplayID(parts[1])
@@ -554,7 +554,7 @@ private final class DockIconView: NSView, NSDraggingSource {
         guard !dragging, hypot(point.x - down.x, point.y - down.y) > 4 else { return }
         dragging = true
         let item = NSPasteboardItem()
-        item.setString(dragPayload, forType: .perScreenDockApp)
+        item.setString(dragPayload, forType: .mcDockApp)
         let draggingItem = NSDraggingItem(pasteboardWriter: item)
         draggingItem.setDraggingFrame(bounds, contents: image)
         beginDraggingSession(with: [draggingItem], event: event, source: self)
