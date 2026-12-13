@@ -31,7 +31,6 @@ compile() {
     -framework SwiftUI \
     -framework ApplicationServices \
     -framework CoreGraphics \
-    -framework ScreenCaptureKit \
     -framework ServiceManagement \
     "${SOURCES[@]}" \
     -o "$output"

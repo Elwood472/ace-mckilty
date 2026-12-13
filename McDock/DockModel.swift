@@ -285,27 +285,21 @@ final class DockModel: ObservableObject {
             minimizedDirty = false
         }
 
-        WindowLister.updateCaptureCache { [weak self] in
-            self?.scheduleRefresh()
+        if !capture {
+            cgWorks = false
         }
-        let captured = WindowLister.cachedCaptureWindows()
-        let onScreen = captured.isEmpty ? WindowLister.onScreenWindows() : captured
+        let onScreen = WindowLister.onScreenWindows()
+        if !onScreen.isEmpty {
+            cgWorks = true
+            if screenCaptureNeedsRestart { screenCaptureNeedsRestart = false }
+        }
         let visible: [RawWindow]
         let zOrdered: Bool
-        if !onScreen.isEmpty {
-            if captured.isEmpty && capture {
-                cgWorks = true
-                if screenCaptureNeedsRestart { screenCaptureNeedsRestart = false }
-                zOrdered = true
-            } else {
-                cgWorks = !captured.isEmpty || cgWorks
-                zOrdered = false
-            }
+        if cgWorks {
             visible = onScreen
+            zOrdered = true
         } else {
-            cgWorks = false
-            let access = WindowLister.accessibilityWindows(includeMinimized: false)
-            visible = access.isEmpty ? WindowLister.runningAppWindows() : access
+            visible = WindowLister.accessibilityWindows(includeMinimized: false)
             zOrdered = false
         }
         if requestedScreenCapture && capture && !cgWorks && otherAppIsFrontmost {
@@ -359,24 +353,17 @@ final class DockModel: ObservableObject {
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
 
         for (rank, window) in windows.enumerated() {
-            let app = NSRunningApplication(processIdentifier: window.pid)
+            guard let app = NSRunningApplication(processIdentifier: window.pid) else { continue }
             if isFinderDesktop(window, displays: displays) { continue }
-            guard let displayID = WindowPlacement.displayID(containingCenterOf: window.quartzFrame, displays: displays)
-                    ?? nearestDisplayID(to: window.quartzFrame, displays: displays) else {
+            guard let displayID = WindowPlacement.displayID(containingCenterOf: window.quartzFrame, displays: displays) else {
                 continue
             }
             let key = window.bundleID ?? "pid:\(window.pid)"
             var map = buckets[displayID] ?? [:]
-            let name = app?.localizedName
-                ?? window.bundleID
-                ?? (window.title.isEmpty ? "App" : window.title)
-            let iconImage = app.map { icon(for: $0) }
-                ?? NSImage(systemSymbolName: "app.fill", accessibilityDescription: name)
-                ?? NSImage()
             var bucket = map[key] ?? Bucket(
                 pid: window.pid,
-                name: name,
-                icon: iconImage
+                name: app.localizedName ?? window.bundleID ?? "App",
+                icon: icon(for: app)
             )
             bucket.windows.append(DockWindow(
                 quartzFrame: window.quartzFrame,
@@ -417,20 +404,6 @@ final class DockModel: ObservableObject {
             result[display.id] = apps
         }
         return result
-    }
-
-    private func nearestDisplayID(to frame: CGRect, displays: [DisplayBounds]) -> CGDirectDisplayID? {
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        var best: (CGDirectDisplayID, CGFloat)?
-        for display in displays {
-            let dx = center.x - display.quartz.midX
-            let dy = center.y - display.quartz.midY
-            let distance = dx * dx + dy * dy
-            if best == nil || distance < best!.1 {
-                best = (display.id, distance)
-            }
-        }
-        return best?.0
     }
 
     private func isFinderDesktop(_ window: RawWindow, displays: [DisplayBounds]) -> Bool {
