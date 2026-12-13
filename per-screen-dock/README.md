@@ -8,7 +8,7 @@ macOS itself keeps a single Dock. This app draws its own.
 
 ## Run it
 
-Open `PerScreenDock.xcodeproj` in Xcode and press Run. The app needs macOS 14 or later.
+Open `../PerScreenDock.xcodeproj` in Xcode and press Run. The app needs macOS 14 or later.
 
 Or, from this folder:
 

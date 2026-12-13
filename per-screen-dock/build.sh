@@ -16,7 +16,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$APP/Contents/MacOS"
-SOURCES=(PerScreenDock/*.swift)
+SOURCES=(../PerScreenDock/*.swift)
 
 compile() {
   local arch="$1"
@@ -47,7 +47,7 @@ else
   exit 1
 fi
 
-cp PerScreenDock/Info.plist "$APP/Contents/Info.plist"
+cp ../PerScreenDock/Info.plist "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"
 echo "Built $APP"
 echo "Open it with: open $APP"
