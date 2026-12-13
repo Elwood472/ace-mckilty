@@ -280,20 +280,16 @@ final class DockModel: ObservableObject {
             minimizedDirty = false
         }
 
-        if !capture {
-            cgWorks = false
-        }
         let onScreen = WindowLister.onScreenWindows()
-        if !onScreen.isEmpty {
-            cgWorks = true
-            if screenCaptureNeedsRestart { screenCaptureNeedsRestart = false }
-        }
         let visible: [RawWindow]
         let zOrdered: Bool
-        if cgWorks {
+        if capture && !onScreen.isEmpty {
+            cgWorks = true
+            if screenCaptureNeedsRestart { screenCaptureNeedsRestart = false }
             visible = onScreen
             zOrdered = true
         } else {
+            cgWorks = false
             visible = WindowLister.accessibilityWindows(includeMinimized: false)
             zOrdered = false
         }

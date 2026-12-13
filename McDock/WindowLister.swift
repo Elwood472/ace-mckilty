@@ -29,15 +29,15 @@ enum WindowLister {
     /// before other apps' windows are included.
     static func onScreenWindows() -> [RawWindow] {
         guard CGPreflightScreenCaptureAccess() else { return [] }
-        guard let list = CGWindowListCopyWindowInfo(
+        guard let info = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
-        ) as? [[String: Any]] else {
+        ) else {
             return []
         }
 
         var windows: [RawWindow] = []
-        for entry in list {
+        for case let entry as NSDictionary in info as NSArray {
             let layer = Int(number(entry[kCGWindowLayer as String]) ?? 0)
             guard layer == 0 else { continue }
             let alpha = number(entry[kCGWindowAlpha as String]) ?? 1
@@ -179,10 +179,10 @@ enum AccessibilityClient {
         _ = AXUIElementSetMessagingTimeout(application, 0.08)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
-              let elements = value as? [AXUIElement] else {
+              let value else {
             return []
         }
-        return elements.compactMap { element in
+        return axElements(value).compactMap { element in
             guard string(element, kAXRoleAttribute) == (kAXWindowRole as String) else { return nil }
             guard let frame = frame(of: element) else { return nil }
             return AXWindow(
@@ -191,6 +191,18 @@ enum AccessibilityClient {
                 title: string(element, kAXTitleAttribute),
                 minimized: bool(element, kAXMinimizedAttribute)
             )
+        }
+    }
+
+    private static func axElements(_ value: CFTypeRef) -> [AXUIElement] {
+        if let elements = value as? [AXUIElement] {
+            return elements
+        }
+        guard CFGetTypeID(value) == CFArrayGetTypeID() else { return [] }
+        let array = value as! CFArray
+        return (0..<CFArrayGetCount(array)).compactMap { index in
+            guard let pointer = CFArrayGetValueAtIndex(array, index) else { return nil }
+            return Unmanaged<AXUIElement>.fromOpaque(pointer).takeUnretainedValue()
         }
     }
 
@@ -364,7 +376,12 @@ final class AXWatch {
 }
 
 extension NSScreen {
+    /// `NSScreenNumber` is an NSNumber. Casting it straight to CGDirectDisplayID
+    /// is nil, so every screen was id 0 and every window was dropped.
     var displayID: CGDirectDisplayID {
-        deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
+            return 0
+        }
+        return CGDirectDisplayID(number.uint32Value)
     }
 }
