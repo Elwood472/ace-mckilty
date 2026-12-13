@@ -1,0 +1,573 @@
+import AppKit
+import Combine
+import ServiceManagement
+
+struct DockWindow {
+    var quartzFrame: CGRect
+    var title: String
+    var minimized: Bool
+}
+
+struct DockApp: Identifiable {
+    let id: String
+    let pid: pid_t
+    let name: String
+    let icon: NSImage
+    let isFrontmost: Bool
+    let minimizedOnly: Bool
+    let windows: [DockWindow]
+}
+
+private enum Keys {
+    static let iconSize = "iconSize"
+    static let magnification = "magnification"
+    static let edge = "edge"
+    static let hideSystemDock = "hideSystemDock"
+    static let showMinimized = "showMinimized"
+    static let didFinishSetup = "didFinishSetup"
+    static let weHidTheDock = "weHidTheDock"
+    static let savedSystemDockAutohide = "savedSystemDockAutohide"
+    static let didPromptAccessibility = "didPromptAccessibility"
+    static let didPromptCapture = "didPromptCapture"
+}
+
+final class DockModel: ObservableObject {
+    static let shared = DockModel()
+
+    @Published var iconSize: Double {
+        didSet { persist(Keys.iconSize, iconSize); appearanceChanged() }
+    }
+    @Published var magnification: Double {
+        didSet { persist(Keys.magnification, magnification); appearanceChanged() }
+    }
+    @Published var edgeChoice: String {
+        didSet { persist(Keys.edge, edgeChoice); appearanceChanged() }
+    }
+    @Published var showMinimized: Bool {
+        didSet {
+            persist(Keys.showMinimized, showMinimized)
+            minimizedDirty = true
+            scheduleRefresh()
+        }
+    }
+    @Published var hideSystemDock: Bool {
+        didSet {
+            guard !loading else { return }
+            UserDefaults.standard.set(hideSystemDock, forKey: Keys.hideSystemDock)
+            applyHidePolicy()
+        }
+    }
+    @Published var launchAtLogin: Bool {
+        didSet { updateLoginItem() }
+    }
+
+    @Published private(set) var accessibilityTrusted = false
+    @Published private(set) var screenCaptureTrusted = false
+    @Published private(set) var screenCaptureNeedsRestart = false
+    @Published var loginItemError: String?
+
+    var hasFinishedSetup: Bool {
+        defaults.bool(forKey: Keys.didFinishSetup)
+    }
+
+    let panels = DockPanelController()
+
+    private let defaults = UserDefaults.standard
+    private let watch = AXWatch()
+    private var loading = true
+    private var started = false
+    private var stopped = false
+    private var cgWorks = false
+    private var requestedScreenCapture = false
+    private var minimizedCache: [RawWindow] = []
+    private var minimizedDirty = true
+    private var lastMinimizedFetch = Date.distantPast
+    private var latest: [CGDirectDisplayID: [DockApp]] = [:]
+    private var lastSignature = ""
+    private var cycle: [String: Int] = [:]
+    private var poll: Timer?
+    private var refreshItem: DispatchWorkItem?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var appObservers: [NSObjectProtocol] = []
+
+    private init() {
+        let storedSize = defaults.object(forKey: Keys.iconSize) as? Double
+        iconSize = storedSize ?? 48
+        magnification = defaults.object(forKey: Keys.magnification) as? Double ?? 1.25
+        edgeChoice = defaults.string(forKey: Keys.edge) ?? "follow"
+        showMinimized = defaults.object(forKey: Keys.showMinimized) as? Bool ?? true
+        hideSystemDock = defaults.bool(forKey: Keys.hideSystemDock)
+        launchAtLogin = false
+        loading = false
+    }
+
+    func start() {
+        guard !started else { return }
+        started = true
+        if defaults.object(forKey: Keys.iconSize) == nil {
+            let size = Double(SystemDock.tileSize())
+            defaults.set(size, forKey: Keys.iconSize)
+            loading = true
+            iconSize = size
+            loading = false
+        }
+        loading = true
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+        loading = false
+
+        panels.onActivate = { [weak self] pid, display in
+            self?.activate(pid: pid, on: display)
+        }
+        panels.onHide = { pid in
+            NSRunningApplication(processIdentifier: pid)?.hide()
+        }
+        panels.onQuit = { pid in
+            NSRunningApplication(processIdentifier: pid)?.terminate()
+        }
+        panels.onReveal = { pid in
+            guard let url = NSRunningApplication(processIdentifier: pid)?.bundleURL else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+        panels.onMove = { [weak self] pid, source, destination in
+            self?.move(pid: pid, from: source, to: destination)
+        }
+
+        watch.onWindowsChanged = { [weak self] in self?.scheduleRefresh() }
+        watch.onMinimizedChanged = { [weak self] in
+            self?.minimizedDirty = true
+            self?.scheduleRefresh()
+        }
+
+        observeWorkspace()
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.refresh()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        poll = timer
+
+        if !defaults.bool(forKey: Keys.didFinishSetup) || !AXIsProcessTrusted() {
+            showSetup()
+        } else {
+            applyHidePolicy()
+        }
+        refresh()
+    }
+
+    func stop() {
+        guard !stopped else { return }
+        stopped = true
+        poll?.invalidate()
+        refreshItem?.cancel()
+        watch.stop()
+        let workspace = NSWorkspace.shared.notificationCenter
+        for token in workspaceObservers {
+            workspace.removeObserver(token)
+        }
+        for token in appObservers {
+            NotificationCenter.default.removeObserver(token)
+        }
+        panels.hideAll()
+        restoreSystemDock()
+    }
+
+    func showSetup() {
+        SetupPresenter.shared.show()
+    }
+
+    func showSettings() {
+        NSApp.activate()
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
+    func finishSetup(hideMacDock: Bool) {
+        defaults.set(true, forKey: Keys.didFinishSetup)
+        hideSystemDock = hideMacDock
+        SetupPresenter.shared.close()
+        refresh()
+    }
+
+    func requestAccessibility() {
+        if AccessibilityClient.prompt() {
+            refresh()
+            return
+        }
+        if defaults.bool(forKey: Keys.didPromptAccessibility) {
+            openPrivacy("Privacy_Accessibility")
+        }
+        defaults.set(true, forKey: Keys.didPromptAccessibility)
+    }
+
+    func requestScreenCapture() {
+        let before = CGPreflightScreenCaptureAccess()
+        requestedScreenCapture = true
+        let granted = CGRequestScreenCaptureAccess()
+        if granted && !before {
+            screenCaptureNeedsRestart = true
+        } else if !granted && defaults.bool(forKey: Keys.didPromptCapture) {
+            openPrivacy("Privacy_ScreenCapture")
+        }
+        defaults.set(true, forKey: Keys.didPromptCapture)
+        refresh()
+    }
+
+    func relaunch() {
+        let url = Bundle.main.bundleURL
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in
+            DispatchQueue.main.async {
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    func resolvedEdge() -> DockEdge {
+        switch edgeChoice {
+        case DockEdge.left.rawValue:
+            return .left
+        case DockEdge.right.rawValue:
+            return .right
+        case DockEdge.bottom.rawValue:
+            return .bottom
+        default:
+            return SystemDock.edge()
+        }
+    }
+
+    private func scheduleRefresh() {
+        refreshItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.refresh()
+        }
+        refreshItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: item)
+    }
+
+    private func refresh() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+            return
+        }
+        guard started, !stopped else { return }
+
+        let trusted = AXIsProcessTrusted()
+        let capture = CGPreflightScreenCaptureAccess()
+        if accessibilityTrusted != trusted { accessibilityTrusted = trusted }
+        if screenCaptureTrusted != capture { screenCaptureTrusted = capture }
+        guard trusted else {
+            panels.hideAll()
+            latest = [:]
+            lastSignature = ""
+            return
+        }
+
+        if minimizedDirty || Date().timeIntervalSince(lastMinimizedFetch) > 1 {
+            minimizedCache = showMinimized ? WindowLister.minimizedWindows() : []
+            lastMinimizedFetch = Date()
+            minimizedDirty = false
+        }
+
+        if !capture {
+            cgWorks = false
+        }
+        let onScreen = WindowLister.onScreenWindows()
+        if !onScreen.isEmpty {
+            cgWorks = true
+            if screenCaptureNeedsRestart { screenCaptureNeedsRestart = false }
+        }
+        let visible: [RawWindow]
+        let zOrdered: Bool
+        if cgWorks {
+            visible = onScreen
+            zOrdered = true
+        } else {
+            visible = WindowLister.accessibilityWindows(includeMinimized: false)
+            zOrdered = false
+        }
+        if requestedScreenCapture && capture && !cgWorks && otherAppIsFrontmost {
+            if !screenCaptureNeedsRestart { screenCaptureNeedsRestart = true }
+        }
+
+        let grouped = group(visible + minimizedCache, zOrdered: zOrdered)
+        let signature = Self.signature(grouped)
+        let changed = signature != lastSignature
+        if changed {
+            lastSignature = signature
+            latest = grouped
+        }
+        panels.sync(
+            docks: latest,
+            appearance: appearance,
+            screens: NSScreen.screens,
+            force: changed
+        )
+        watch.sync(pids: WindowLister.regularApps().map(\.processIdentifier))
+    }
+
+    private var otherAppIsFrontmost: Bool {
+        guard let front = NSWorkspace.shared.frontmostApplication else { return false }
+        return front.processIdentifier != getpid() && front.activationPolicy == .regular
+    }
+
+    private var appearance: DockAppearance {
+        DockAppearance(
+            iconSize: CGFloat(iconSize),
+            magnification: CGFloat(magnification),
+            edge: resolvedEdge()
+        )
+    }
+
+    private func appearanceChanged() {
+        guard !loading, started else { return }
+        panels.sync(docks: latest, appearance: appearance, screens: NSScreen.screens, force: true)
+    }
+
+    private func group(_ windows: [RawWindow], zOrdered: Bool) -> [CGDirectDisplayID: [DockApp]] {
+        let displays = WindowLister.displayBounds()
+        struct Bucket {
+            var pid: pid_t
+            var name: String
+            var icon: NSImage
+            var windows: [DockWindow] = []
+            var frontRank: Int?
+        }
+        var buckets: [CGDirectDisplayID: [String: Bucket]] = [:]
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+
+        for (rank, window) in windows.enumerated() {
+            guard let app = NSRunningApplication(processIdentifier: window.pid) else { continue }
+            if isFinderDesktop(window, displays: displays) { continue }
+            guard let displayID = WindowPlacement.displayID(containingCenterOf: window.quartzFrame, displays: displays) else {
+                continue
+            }
+            let key = window.bundleID ?? "pid:\(window.pid)"
+            var map = buckets[displayID] ?? [:]
+            var bucket = map[key] ?? Bucket(
+                pid: window.pid,
+                name: app.localizedName ?? window.bundleID ?? "App",
+                icon: icon(for: app)
+            )
+            bucket.windows.append(DockWindow(
+                quartzFrame: window.quartzFrame,
+                title: window.title,
+                minimized: window.minimized
+            ))
+            if !window.minimized && bucket.frontRank == nil {
+                bucket.frontRank = rank
+                bucket.pid = window.pid
+            }
+            map[key] = bucket
+            buckets[displayID] = map
+        }
+
+        var result: [CGDirectDisplayID: [DockApp]] = [:]
+        for display in displays {
+            let map = buckets[display.id] ?? [:]
+            let bestRank = map.values.compactMap(\.frontRank).min()
+            let apps = map.map { key, bucket -> DockApp in
+                let visible = bucket.windows.contains { !$0.minimized }
+                let frontmost: Bool
+                if zOrdered {
+                    frontmost = bucket.frontRank != nil && bucket.frontRank == bestRank
+                } else {
+                    frontmost = visible && bucket.pid == frontPID
+                }
+                return DockApp(
+                    id: key,
+                    pid: bucket.pid,
+                    name: bucket.name,
+                    icon: bucket.icon,
+                    isFrontmost: frontmost,
+                    minimizedOnly: !visible && !bucket.windows.isEmpty,
+                    windows: bucket.windows
+                )
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            result[display.id] = apps
+        }
+        return result
+    }
+
+    private func isFinderDesktop(_ window: RawWindow, displays: [DisplayBounds]) -> Bool {
+        guard window.bundleID == "com.apple.finder" else { return false }
+        let title = window.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard title.isEmpty || title == "Desktop" else { return false }
+        guard let display = displays.first(where: {
+            WindowPlacement.displayID(containingCenterOf: window.quartzFrame, displays: displays) == $0.id
+        }) else {
+            return false
+        }
+        let displayArea = display.quartz.width * display.quartz.height
+        let windowArea = window.quartzFrame.width * window.quartzFrame.height
+        return displayArea > 1 && windowArea / displayArea > 0.9
+    }
+
+    private func activate(pid: pid_t, on display: CGDirectDisplayID) {
+        let windows = AccessibilityClient.windows(for: pid).filter {
+            WindowPlacement.displayID(
+                containingCenterOf: $0.quartzFrame,
+                displays: WindowLister.displayBounds()
+            ) == display
+        }
+        let visible = windows.filter { !$0.minimized }
+        let key = "\(pid)|\(display)"
+        let isFront = latest[display]?.first { $0.pid == pid }?.isFrontmost == true
+
+        if visible.isEmpty {
+            if let window = windows.first(where: \.minimized) {
+                AccessibilityClient.setMinimized(window.element, false)
+                AccessibilityClient.raise(window.element)
+            }
+            AccessibilityClient.focus(pid: pid)
+            return
+        }
+
+        let index: Int
+        if isFront, visible.count > 1 {
+            index = ((cycle[key] ?? 0) + 1) % visible.count
+        } else {
+            index = 0
+        }
+        cycle[key] = index
+        let window = visible[index]
+        AccessibilityClient.raise(window.element)
+        AccessibilityClient.focus(pid: pid)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+            AccessibilityClient.raise(window.element)
+        }
+    }
+
+    private func move(pid: pid_t, from source: CGDirectDisplayID, to destination: CGDirectDisplayID) {
+        guard source != destination else { return }
+        guard AXIsProcessTrusted() else {
+            showSetup()
+            return
+        }
+        let displays = WindowLister.displayBounds()
+        guard let sourceBounds = displays.first(where: { $0.id == source }),
+              let destinationBounds = displays.first(where: { $0.id == destination }) else {
+            return
+        }
+        let windows = AccessibilityClient.windows(for: pid).filter {
+            WindowPlacement.displayID(containingCenterOf: $0.quartzFrame, displays: displays) == source
+        }
+        for window in windows {
+            let placed = WindowPlacement.moved(
+                window.quartzFrame,
+                from: sourceBounds.quartz,
+                to: destinationBounds.quartz
+            )
+            AccessibilityClient.move(window.element, to: placed.frame, resize: placed.resized)
+        }
+        AccessibilityClient.focus(pid: pid)
+        minimizedDirty = true
+        scheduleRefresh()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.refresh()
+        }
+    }
+
+    private func applyHidePolicy() {
+        if hideSystemDock {
+            if !defaults.bool(forKey: Keys.weHidTheDock) {
+                defaults.set(SystemDock.autohide(), forKey: Keys.savedSystemDockAutohide)
+                defaults.set(true, forKey: Keys.weHidTheDock)
+            }
+            SystemDock.setAutohide(true)
+        } else if defaults.bool(forKey: Keys.weHidTheDock) {
+            SystemDock.setAutohide(defaults.bool(forKey: Keys.savedSystemDockAutohide))
+            defaults.set(false, forKey: Keys.weHidTheDock)
+        }
+    }
+
+    private func restoreSystemDock() {
+        guard defaults.bool(forKey: Keys.weHidTheDock) else { return }
+        SystemDock.setAutohide(defaults.bool(forKey: Keys.savedSystemDockAutohide))
+        defaults.set(false, forKey: Keys.weHidTheDock)
+    }
+
+    private func updateLoginItem() {
+        guard !loading else { return }
+        do {
+            if launchAtLogin {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            if loginItemError != nil { loginItemError = nil }
+        } catch {
+            loginItemError = error.localizedDescription
+            loading = true
+            launchAtLogin = !launchAtLogin
+            loading = false
+        }
+    }
+
+    private func observeWorkspace() {
+        let center = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.didHideApplicationNotification,
+            NSWorkspace.didUnhideApplicationNotification,
+            NSWorkspace.didActivateApplicationNotification,
+        ]
+        for name in names {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.minimizedDirty = true
+                self?.scheduleRefresh()
+            }
+            workspaceObservers.append(token)
+        }
+        let screens = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.lastSignature = ""
+            self?.refresh()
+        }
+        appObservers.append(screens)
+    }
+
+    private func persist(_ key: String, _ value: Any) {
+        guard !loading else { return }
+        defaults.set(value, forKey: key)
+    }
+
+    private func icon(for app: NSRunningApplication) -> NSImage {
+        if let icon = app.icon { return icon }
+        if let url = app.bundleURL {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+        return NSImage(systemSymbolName: "app.fill", accessibilityDescription: app.localizedName) ?? NSImage()
+    }
+
+    private func openPrivacy(_ anchor: String) {
+        let urls = [
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(anchor)",
+            "x-apple.systempreferences:com.apple.preference.security?\(anchor)",
+        ]
+        for text in urls {
+            if let url = URL(string: text), NSWorkspace.shared.open(url) {
+                return
+            }
+        }
+    }
+
+    private static func signature(_ docks: [CGDirectDisplayID: [DockApp]]) -> String {
+        docks.keys.sorted().map { id in
+            let apps = docks[id] ?? []
+            let body = apps.map { app in
+                "\(app.id):\(app.isFrontmost ? 1 : 0):\(app.minimizedOnly ? 1 : 0):\(app.windows.count)"
+            }.joined(separator: ",")
+            return "\(id)[\(body)]"
+        }.joined(separator: "|")
+    }
+}
+
+struct DockAppearance: Equatable {
+    var iconSize: CGFloat
+    var magnification: CGFloat
+    var edge: DockEdge
+}

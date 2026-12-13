@@ -1,0 +1,353 @@
+import AppKit
+import ApplicationServices
+
+struct RawWindow {
+    var pid: pid_t
+    var bundleID: String?
+    var title: String
+    var quartzFrame: CGRect
+    var minimized: Bool
+}
+
+struct AXWindow {
+    var element: AXUIElement
+    var quartzFrame: CGRect
+    var title: String
+    var minimized: Bool
+}
+
+enum WindowLister {
+    static func displayBounds() -> [DisplayBounds] {
+        NSScreen.screens.compactMap { screen in
+            let id = screen.displayID
+            guard id != 0 else { return nil }
+            return DisplayBounds(id: id, quartz: CGDisplayBounds(id))
+        }
+    }
+
+    /// Windows currently on screen, front to back. Requires Screen Recording
+    /// before other apps' windows are included.
+    static func onScreenWindows() -> [RawWindow] {
+        guard CGPreflightScreenCaptureAccess() else { return [] }
+        guard let list = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else {
+            return []
+        }
+
+        var windows: [RawWindow] = []
+        for entry in list {
+            let layer = Int(number(entry[kCGWindowLayer as String]) ?? 0)
+            guard layer == 0 else { continue }
+            let alpha = number(entry[kCGWindowAlpha as String]) ?? 1
+            guard alpha > 0.01 else { continue }
+            guard let pid = pid(entry[kCGWindowOwnerPID as String]), pid != getpid() else { continue }
+            guard let frame = quartzBounds(entry[kCGWindowBounds as String]) else { continue }
+            guard frame.width >= 24, frame.height >= 24 else { continue }
+            guard let app = NSRunningApplication(processIdentifier: pid),
+                  app.activationPolicy == .regular,
+                  !app.isHidden else { continue }
+            let title = entry[kCGWindowName as String] as? String ?? ""
+            windows.append(RawWindow(
+                pid: pid,
+                bundleID: app.bundleIdentifier,
+                title: title,
+                quartzFrame: frame,
+                minimized: false
+            ))
+        }
+        return windows
+    }
+
+    static func accessibilityWindows(includeMinimized: Bool) -> [RawWindow] {
+        var windows: [RawWindow] = []
+        for app in regularApps() where !app.isHidden {
+            for window in AccessibilityClient.windows(for: app.processIdentifier) {
+                if window.minimized && !includeMinimized { continue }
+                guard window.quartzFrame.width >= 24, window.quartzFrame.height >= 24 else { continue }
+                windows.append(RawWindow(
+                    pid: app.processIdentifier,
+                    bundleID: app.bundleIdentifier,
+                    title: window.title,
+                    quartzFrame: window.quartzFrame,
+                    minimized: window.minimized
+                ))
+            }
+        }
+        return windows
+    }
+
+    static func minimizedWindows() -> [RawWindow] {
+        var windows: [RawWindow] = []
+        for app in regularApps() where !app.isHidden {
+            for window in AccessibilityClient.windows(for: app.processIdentifier) where window.minimized {
+                guard window.quartzFrame.width >= 24, window.quartzFrame.height >= 24 else { continue }
+                windows.append(RawWindow(
+                    pid: app.processIdentifier,
+                    bundleID: app.bundleIdentifier,
+                    title: window.title,
+                    quartzFrame: window.quartzFrame,
+                    minimized: true
+                ))
+            }
+        }
+        return windows
+    }
+
+    static func regularApps() -> [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications.filter { app in
+            app.processIdentifier != getpid() && app.activationPolicy == .regular
+        }
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        if let number = value as? NSNumber { return number.doubleValue }
+        if let number = value as? Double { return number }
+        if let number = value as? Int { return Double(number) }
+        return nil
+    }
+
+    private static func pid(_ value: Any?) -> pid_t? {
+        if let number = value as? NSNumber { return number.int32Value }
+        if let number = value as? Int32 { return number }
+        if let number = value as? Int { return pid_t(number) }
+        return nil
+    }
+
+    private static func quartzBounds(_ value: Any?) -> CGRect? {
+        let dict: [String: Any]
+        if let bridged = value as? [String: Any] {
+            dict = bridged
+        } else if let bridged = value as? NSDictionary {
+            var copied: [String: Any] = [:]
+            for (key, entry) in bridged {
+                if let key = key as? String { copied[key] = entry }
+            }
+            dict = copied
+        } else {
+            return nil
+        }
+        func cg(_ key: String) -> CGFloat? {
+            if let number = dict[key] as? NSNumber { return CGFloat(number.doubleValue) }
+            if let number = dict[key] as? Double { return CGFloat(number) }
+            if let number = dict[key] as? Int { return CGFloat(number) }
+            return nil
+        }
+        guard let x = cg("X"), let y = cg("Y"), let width = cg("Width"), let height = cg("Height") else {
+            return nil
+        }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+}
+
+enum AccessibilityClient {
+    static var isTrusted: Bool {
+        AXIsProcessTrusted()
+    }
+
+    @discardableResult
+    static func prompt() -> Bool {
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        let options = [key: true] as CFDictionary
+        return AXIsProcessTrustedWithOptions(options)
+    }
+
+    static func windows(for pid: pid_t) -> [AXWindow] {
+        let application = AXUIElementCreateApplication(pid)
+        _ = AXUIElementSetMessagingTimeout(application, 0.08)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
+              let elements = value as? [AXUIElement] else {
+            return []
+        }
+        return elements.compactMap { element in
+            guard string(element, kAXRoleAttribute) == (kAXWindowRole as String) else { return nil }
+            guard let frame = frame(of: element) else { return nil }
+            return AXWindow(
+                element: element,
+                quartzFrame: frame,
+                title: string(element, kAXTitleAttribute),
+                minimized: bool(element, kAXMinimizedAttribute)
+            )
+        }
+    }
+
+    static func raise(_ element: AXUIElement) {
+        AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        setBool(element, kAXMainAttribute, true)
+    }
+
+    static func focus(pid: pid_t) {
+        let application = AXUIElementCreateApplication(pid)
+        setBool(application, kAXFrontmostAttribute, true)
+        _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+    }
+
+    static func setMinimized(_ element: AXUIElement, _ minimized: Bool) {
+        setBool(element, kAXMinimizedAttribute, minimized)
+    }
+
+    static func move(_ element: AXUIElement, to frame: CGRect, resize: Bool) {
+        if bool(element, kAXFullScreenAttribute) {
+            setBool(element, kAXFullScreenAttribute, false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                write(element, frame: frame, resize: true)
+                setMinimized(element, false)
+                raise(element)
+            }
+            return
+        }
+        if bool(element, kAXMinimizedAttribute) {
+            setMinimized(element, false)
+        }
+        write(element, frame: frame, resize: resize)
+    }
+
+    private static func write(_ element: AXUIElement, frame: CGRect, resize: Bool) {
+        if resize {
+            var size = frame.size
+            if let value = AXValueCreate(.cgSize, &size) {
+                AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
+            }
+        }
+        var origin = frame.origin
+        if let value = AXValueCreate(.cgPoint, &origin) {
+            AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value)
+        }
+        if resize {
+            var size = frame.size
+            if let value = AXValueCreate(.cgSize, &size) {
+                AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
+            }
+        }
+    }
+
+    private static func frame(of element: AXUIElement) -> CGRect? {
+        guard let origin = point(element, kAXPositionAttribute),
+              let size = size(element, kAXSizeAttribute) else {
+            return nil
+        }
+        return CGRect(origin: origin, size: size)
+    }
+
+    private static func point(_ element: AXUIElement, _ attribute: String) -> CGPoint? {
+        guard let value = axValue(element, attribute) else { return nil }
+        var point = CGPoint.zero
+        guard AXValueGetValue(value, .cgPoint, &point) else { return nil }
+        return point
+    }
+
+    private static func size(_ element: AXUIElement, _ attribute: String) -> CGSize? {
+        guard let value = axValue(element, attribute) else { return nil }
+        var size = CGSize.zero
+        guard AXValueGetValue(value, .cgSize, &size) else { return nil }
+        return size
+    }
+
+    private static func axValue(_ element: AXUIElement, _ attribute: String) -> AXValue? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+              let value else {
+            return nil
+        }
+        guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        return (value as! AXValue)
+    }
+
+    private static func string(_ element: AXUIElement, _ attribute: String) -> String {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+            return ""
+        }
+        return value as? String ?? ""
+    }
+
+    private static func bool(_ element: AXUIElement, _ attribute: String) -> Bool {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else {
+            return false
+        }
+        if let number = value as? NSNumber { return number.boolValue }
+        return (value as? Bool) ?? false
+    }
+
+    private static func setBool(_ element: AXUIElement, _ attribute: String, _ flag: Bool) {
+        let value: CFBoolean = flag ? kCFBooleanTrue : kCFBooleanFalse
+        AXUIElementSetAttributeValue(element, attribute as CFString, value)
+    }
+}
+
+final class AXWatch {
+    var onWindowsChanged: () -> Void = {}
+    var onMinimizedChanged: () -> Void = {}
+
+    private var observers: [pid_t: AXObserver] = [:]
+
+    func sync(pids: [pid_t]) {
+        guard AccessibilityClient.isTrusted else {
+            stop()
+            return
+        }
+        let wanted = Set(pids)
+        for pid in observers.keys where !wanted.contains(pid) {
+            remove(pid)
+        }
+        for pid in wanted where observers[pid] == nil {
+            add(pid)
+        }
+    }
+
+    func stop() {
+        for pid in Array(observers.keys) {
+            remove(pid)
+        }
+    }
+
+    private func add(_ pid: pid_t) {
+        var observer: AXObserver?
+        let callback: AXObserverCallback = { _, _, notification, refcon in
+            guard let refcon else { return }
+            let watch = Unmanaged<AXWatch>.fromOpaque(refcon).takeUnretainedValue()
+            let name = notification as String
+            let minimized = name == kAXWindowMiniaturizedNotification as String
+                || name == kAXWindowDeminiaturizedNotification as String
+            DispatchQueue.main.async {
+                if minimized {
+                    watch.onMinimizedChanged()
+                } else {
+                    watch.onWindowsChanged()
+                }
+            }
+        }
+        guard AXObserverCreate(pid, callback, &observer) == .success, let observer else { return }
+        let application = AXUIElementCreateApplication(pid)
+        let notes = [
+            kAXWindowCreatedNotification,
+            kAXWindowMovedNotification,
+            kAXWindowResizedNotification,
+            kAXWindowMiniaturizedNotification,
+            kAXWindowDeminiaturizedNotification,
+            kAXUIElementDestroyedNotification,
+            kAXApplicationHiddenNotification,
+            kAXApplicationShownNotification,
+        ]
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        for note in notes {
+            AXObserverAddNotification(observer, application, note as CFString, context)
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        observers[pid] = observer
+    }
+
+    private func remove(_ pid: pid_t) {
+        guard let observer = observers.removeValue(forKey: pid) else { return }
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+    }
+}
+
+extension NSScreen {
+    var displayID: CGDirectDisplayID {
+        deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+    }
+}

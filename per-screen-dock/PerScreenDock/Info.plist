@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Per-Screen Dock</string>
+	<key>CFBundleExecutable</key>
+	<string>PerScreenDock</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.perscreendock.app</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Per-Screen Dock</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSAccessibilityUsageDescription</key>
+	<string>Per-Screen Dock needs Accessibility to see which windows are on each display, to focus them, and to move them when you drag an icon to another screen.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Per-Screen Dock needs Screen Recording so an app's icon can follow its window onto another display while you are still dragging it.</string>
+</dict>
+</plist>
