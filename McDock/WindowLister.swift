@@ -18,46 +18,107 @@ struct AXWindow {
 
 enum WindowLister {
     static func displayBounds() -> [DisplayBounds] {
-        NSScreen.screens.compactMap { screen in
+        let screens = NSScreen.screens
+        let mapped = screens.compactMap { screen -> DisplayBounds? in
             let id = screen.displayID
             guard id != 0 else { return nil }
-            return DisplayBounds(id: id, quartz: CGDisplayBounds(id))
+            var quartz = CGDisplayBounds(id)
+            if quartz.isNull || quartz.width < 1 || quartz.height < 1 {
+                quartz = quartzFrame(of: screen)
+            }
+            return DisplayBounds(id: id, quartz: quartz)
         }
+        if !mapped.isEmpty { return mapped }
+        guard let screen = NSScreen.main ?? screens.first else { return [] }
+        return [DisplayBounds(id: CGMainDisplayID(), quartz: quartzFrame(of: screen))]
     }
 
-    /// Windows currently on screen, front to back. Requires Screen Recording
-    /// before other apps' windows are included.
+    /// Windows currently on screen, front to back. Screen Recording is required
+    /// before other apps are included; the list is read even when the preflight
+    /// flag is wrong, because that flag can stay false after the grant.
     static func onScreenWindows() -> [RawWindow] {
-        guard CGPreflightScreenCaptureAccess() else { return [] }
         guard let info = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
         ) else {
             return []
         }
+        let parsed = windows(in: info)
+        let regular = parsed.filter { window in
+            guard let app = NSRunningApplication(processIdentifier: window.pid) else { return false }
+            return app.activationPolicy == .regular && !app.isHidden
+        }
+        return regular.isEmpty ? parsed : regular
+    }
 
+    private static func quartzFrame(of screen: NSScreen) -> CGRect {
+        guard let primary = NSScreen.screens.first else { return screen.frame }
+        let frame = screen.frame
+        return CGRect(
+            x: frame.origin.x,
+            y: primary.frame.maxY - frame.maxY,
+            width: frame.width,
+            height: frame.height
+        )
+    }
+
+    private static func windows(in info: CFArray) -> [RawWindow] {
         var windows: [RawWindow] = []
-        for case let entry as NSDictionary in info as NSArray {
-            let layer = Int(number(entry[kCGWindowLayer as String]) ?? 0)
+        for index in 0..<CFArrayGetCount(info) {
+            guard let pointer = CFArrayGetValueAtIndex(info, index) else { continue }
+            let entry = Unmanaged<CFDictionary>.fromOpaque(pointer).takeUnretainedValue()
+            let layer = intValue(entry, kCGWindowLayer) ?? 0
             guard layer == 0 else { continue }
-            let alpha = number(entry[kCGWindowAlpha as String]) ?? 1
+            let alpha = doubleValue(entry, kCGWindowAlpha) ?? 1
             guard alpha > 0.01 else { continue }
-            guard let pid = pid(entry[kCGWindowOwnerPID as String]), pid != getpid() else { continue }
-            guard let frame = quartzBounds(entry[kCGWindowBounds as String]) else { continue }
-            guard frame.width >= 24, frame.height >= 24 else { continue }
-            guard let app = NSRunningApplication(processIdentifier: pid),
-                  app.activationPolicy == .regular,
-                  !app.isHidden else { continue }
-            let title = entry[kCGWindowName as String] as? String ?? ""
+            guard let owner = intValue(entry, kCGWindowOwnerPID) else { continue }
+            let pid = pid_t(owner)
+            guard pid != getpid() else { continue }
+            guard let frame = rectValue(entry, kCGWindowBounds),
+                  frame.width >= 24, frame.height >= 24 else { continue }
+            let app = NSRunningApplication(processIdentifier: pid)
             windows.append(RawWindow(
                 pid: pid,
-                bundleID: app.bundleIdentifier,
-                title: title,
+                bundleID: app?.bundleIdentifier,
+                title: stringValue(entry, kCGWindowName) ?? "",
                 quartzFrame: frame,
                 minimized: false
             ))
         }
         return windows
+    }
+
+    private static func rawValue(_ entry: CFDictionary, _ key: CFString) -> AnyObject? {
+        guard let pointer = CFDictionaryGetValue(entry, Unmanaged.passUnretained(key).toOpaque()) else {
+            return nil
+        }
+        return Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue()
+    }
+
+    private static func intValue(_ entry: CFDictionary, _ key: CFString) -> Int? {
+        guard let value = rawValue(entry, key) as? NSNumber else { return nil }
+        return value.intValue
+    }
+
+    private static func doubleValue(_ entry: CFDictionary, _ key: CFString) -> Double? {
+        guard let value = rawValue(entry, key) as? NSNumber else { return nil }
+        return value.doubleValue
+    }
+
+    private static func stringValue(_ entry: CFDictionary, _ key: CFString) -> String? {
+        rawValue(entry, key) as? String
+    }
+
+    private static func rectValue(_ entry: CFDictionary, _ key: CFString) -> CGRect? {
+        guard let value = rawValue(entry, key) else { return nil }
+        if CFGetTypeID(value) == CFDictionaryGetTypeID() {
+            var rect = CGRect.zero
+            let dict = unsafeBitCast(value, to: CFDictionary.self)
+            if CGRectMakeWithDictionaryRepresentation(dict, &rect) {
+                return rect
+            }
+        }
+        return quartzBounds(value)
     }
 
     static func accessibilityWindows(includeMinimized: Bool) -> [RawWindow] {
@@ -101,20 +162,6 @@ enum WindowLister {
         }
     }
 
-    private static func number(_ value: Any?) -> Double? {
-        if let number = value as? NSNumber { return number.doubleValue }
-        if let number = value as? Double { return number }
-        if let number = value as? Int { return Double(number) }
-        return nil
-    }
-
-    private static func pid(_ value: Any?) -> pid_t? {
-        if let number = value as? NSNumber { return number.int32Value }
-        if let number = value as? Int32 { return number }
-        if let number = value as? Int { return pid_t(number) }
-        return nil
-    }
-
     private static func quartzBounds(_ value: Any?) -> CGRect? {
         let dict: [String: Any]
         if let bridged = value as? [String: Any] {
@@ -144,10 +191,8 @@ enum WindowLister {
 enum AccessibilityClient {
     /// True when System Settings has Accessibility allowed for this app.
     ///
-    /// `AXIsProcessTrusted()` returns false for the rest of the process once
-    /// the app becomes a menu-bar accessory, even if McDock is already allowed.
-    /// Call this while the app is still a normal app, and treat a successful
-    /// system-wide read as allowed when that API is stuck false.
+    /// `AXIsProcessTrusted()` can stay false for a menu-bar app after the
+    /// permission is already allowed. A successful system-wide read counts too.
     static func readTrust() -> Bool {
         if AXIsProcessTrusted() { return true }
         let system = AXUIElementCreateSystemWide()
@@ -158,32 +203,26 @@ enum AccessibilityClient {
 
     @discardableResult
     static func prompt() -> Bool {
-        let accessory = NSApp.activationPolicy() != .regular
-        if accessory {
+        if NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
         }
         NSApp.activate()
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let options = [key: true] as CFDictionary
-        let trusted = readTrust() || AXIsProcessTrustedWithOptions(options)
-        if accessory {
-            DispatchQueue.main.async {
-                NSApp.setActivationPolicy(.accessory)
-            }
-        }
-        return trusted
+        return readTrust() || AXIsProcessTrustedWithOptions(options)
     }
 
     static func windows(for pid: pid_t) -> [AXWindow] {
         let application = AXUIElementCreateApplication(pid)
-        _ = AXUIElementSetMessagingTimeout(application, 0.08)
+        _ = AXUIElementSetMessagingTimeout(application, 0.25)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
               let value else {
             return []
         }
         return axElements(value).compactMap { element in
-            guard string(element, kAXRoleAttribute) == (kAXWindowRole as String) else { return nil }
+            let role = string(element, kAXRoleAttribute)
+            if !role.isEmpty && role != (kAXWindowRole as String) { return nil }
             guard let frame = frame(of: element) else { return nil }
             return AXWindow(
                 element: element,
@@ -195,14 +234,16 @@ enum AccessibilityClient {
     }
 
     private static func axElements(_ value: CFTypeRef) -> [AXUIElement] {
-        if let elements = value as? [AXUIElement] {
+        if let elements = value as? [AXUIElement], !elements.isEmpty {
             return elements
         }
         guard CFGetTypeID(value) == CFArrayGetTypeID() else { return [] }
-        let array = value as! CFArray
+        let array = unsafeBitCast(value, to: CFArray.self)
         return (0..<CFArrayGetCount(array)).compactMap { index in
             guard let pointer = CFArrayGetValueAtIndex(array, index) else { return nil }
-            return Unmanaged<AXUIElement>.fromOpaque(pointer).takeUnretainedValue()
+            let object = Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue()
+            if let element = object as? AXUIElement { return element }
+            return Unmanaged<AXUIElement>.fromOpaque(Unmanaged.passUnretained(object).toOpaque()).takeUnretainedValue()
         }
     }
 
@@ -379,9 +420,13 @@ extension NSScreen {
     /// `NSScreenNumber` is an NSNumber. Casting it straight to CGDirectDisplayID
     /// is nil, so every screen was id 0 and every window was dropped.
     var displayID: CGDirectDisplayID {
-        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
-            return 0
+        if let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+            let id = CGDirectDisplayID(number.uint32Value)
+            if id != 0 { return id }
         }
-        return CGDirectDisplayID(number.uint32Value)
+        if let main = NSScreen.main, main === self {
+            return CGMainDisplayID()
+        }
+        return 0
     }
 }
