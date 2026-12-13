@@ -1,7 +1,8 @@
 import AppKit
 import ApplicationServices
+import ScreenCaptureKit
 
-struct RawWindow {
+struct RawWindow: Equatable {
     var pid: pid_t
     var bundleID: String?
     var title: String
@@ -17,6 +18,73 @@ struct AXWindow {
 }
 
 enum WindowLister {
+    private static let captureLock = NSLock()
+    private static var cachedCapture: [RawWindow] = []
+    private static var captureQueryRunning = false
+    private static var lastCaptureQuery = Date.distantPast
+
+    /// Windows from ScreenCaptureKit. `CGWindowListCopyWindowInfo` can omit
+    /// every other app even when Screen Recording is allowed; this list does not.
+    static func cachedCaptureWindows() -> [RawWindow] {
+        captureLock.lock()
+        defer { captureLock.unlock() }
+        return cachedCapture
+    }
+
+    static func updateCaptureCache(onChange: @escaping () -> Void) {
+        captureLock.lock()
+        if captureQueryRunning || Date().timeIntervalSince(lastCaptureQuery) < 0.3 {
+            captureLock.unlock()
+            return
+        }
+        captureQueryRunning = true
+        lastCaptureQuery = Date()
+        captureLock.unlock()
+
+        SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { content, _ in
+            let windows = content.map(Self.windows(from:)) ?? []
+            DispatchQueue.main.async {
+                captureLock.lock()
+                let changed = windows != cachedCapture
+                cachedCapture = windows
+                captureQueryRunning = false
+                captureLock.unlock()
+                if changed {
+                    onChange()
+                }
+            }
+        }
+    }
+
+    private static func windows(from content: SCShareableContent) -> [RawWindow] {
+        var normal: [RawWindow] = []
+        var others: [RawWindow] = []
+        for window in content.windows where window.isOnScreen {
+            let frame = window.frame
+            guard frame.width >= 24, frame.height >= 24 else { continue }
+            guard let owner = window.owningApplication else { continue }
+            let pid = owner.processID
+            guard pid != getpid() else { continue }
+            let raw = RawWindow(
+                pid: pid,
+                bundleID: owner.bundleIdentifier,
+                title: window.title ?? "",
+                quartzFrame: frame,
+                minimized: false
+            )
+            others.append(raw)
+            if window.windowLayer == 0 {
+                normal.append(raw)
+            }
+        }
+        let chosen = normal.isEmpty ? others : normal
+        let regular = chosen.filter { window in
+            guard let app = NSRunningApplication(processIdentifier: window.pid) else { return true }
+            return app.activationPolicy == .regular && !app.isHidden
+        }
+        return regular.isEmpty ? chosen : regular
+    }
+
     static func displayBounds() -> [DisplayBounds] {
         let screens = NSScreen.screens
         let mapped = screens.compactMap { screen -> DisplayBounds? in
@@ -146,6 +214,28 @@ enum WindowLister {
         return windows
     }
 
+    /// Used when neither ScreenCaptureKit, the window server, nor Accessibility
+    /// returned a frame. Icons still show, on the main display.
+    static func runningAppWindows() -> [RawWindow] {
+        let displays = displayBounds()
+        let home = displays.first?.quartz ?? CGRect(x: 0, y: 0, width: 800, height: 600)
+        let frame = CGRect(
+            x: home.midX - 320,
+            y: home.midY - 240,
+            width: 640,
+            height: 480
+        )
+        return regularApps().filter { !$0.isHidden }.map { app in
+            RawWindow(
+                pid: app.processIdentifier,
+                bundleID: app.bundleIdentifier,
+                title: app.localizedName ?? "",
+                quartzFrame: frame,
+                minimized: false
+            )
+        }
+    }
+
     static func regularApps() -> [NSRunningApplication] {
         NSWorkspace.shared.runningApplications.filter { app in
             app.processIdentifier != getpid() && app.activationPolicy == .regular
@@ -204,7 +294,6 @@ enum AccessibilityClient {
 
     static func windows(for pid: pid_t) -> [AXWindow] {
         let application = AXUIElementCreateApplication(pid)
-        _ = AXUIElementSetMessagingTimeout(application, 0.25)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
               let value else {
@@ -213,7 +302,7 @@ enum AccessibilityClient {
         return axElements(value).compactMap { element in
             let role = string(element, kAXRoleAttribute)
             if !role.isEmpty && role != (kAXWindowRole as String) { return nil }
-            guard let frame = frame(of: element) else { return nil }
+            let frame = frame(of: element) ?? CGRect(x: 80, y: 80, width: 640, height: 480)
             return AXWindow(
                 element: element,
                 quartzFrame: frame,
@@ -290,16 +379,22 @@ enum AccessibilityClient {
 
     private static func point(_ element: AXUIElement, _ attribute: String) -> CGPoint? {
         guard let value = axValue(element, attribute) else { return nil }
-        var point = CGPoint.zero
-        guard AXValueGetValue(value, .cgPoint, &point) else { return nil }
-        return point
+        return decode(value, type: .cgPoint)
     }
 
     private static func size(_ element: AXUIElement, _ attribute: String) -> CGSize? {
         guard let value = axValue(element, attribute) else { return nil }
-        var size = CGSize.zero
-        guard AXValueGetValue(value, .cgSize, &size) else { return nil }
-        return size
+        return decode(value, type: .cgSize)
+    }
+
+    private static func decode<T>(_ value: AXValue, type: AXValueType) -> T? {
+        let pointer = UnsafeMutableRawPointer.allocate(
+            byteCount: MemoryLayout<T>.size,
+            alignment: MemoryLayout<T>.alignment
+        )
+        defer { pointer.deallocate() }
+        guard AXValueGetValue(value, type, pointer) else { return nil }
+        return pointer.load(as: T.self)
     }
 
     private static func axValue(_ element: AXUIElement, _ attribute: String) -> AXValue? {

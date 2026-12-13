@@ -285,17 +285,27 @@ final class DockModel: ObservableObject {
             minimizedDirty = false
         }
 
-        let onScreen = WindowLister.onScreenWindows()
+        WindowLister.updateCaptureCache { [weak self] in
+            self?.scheduleRefresh()
+        }
+        let captured = WindowLister.cachedCaptureWindows()
+        let onScreen = captured.isEmpty ? WindowLister.onScreenWindows() : captured
         let visible: [RawWindow]
         let zOrdered: Bool
-        if capture && !onScreen.isEmpty {
-            cgWorks = true
-            if screenCaptureNeedsRestart { screenCaptureNeedsRestart = false }
+        if !onScreen.isEmpty {
+            if captured.isEmpty && capture {
+                cgWorks = true
+                if screenCaptureNeedsRestart { screenCaptureNeedsRestart = false }
+                zOrdered = true
+            } else {
+                cgWorks = !captured.isEmpty || cgWorks
+                zOrdered = false
+            }
             visible = onScreen
-            zOrdered = true
         } else {
             cgWorks = false
-            visible = WindowLister.accessibilityWindows(includeMinimized: false)
+            let access = WindowLister.accessibilityWindows(includeMinimized: false)
+            visible = access.isEmpty ? WindowLister.runningAppWindows() : access
             zOrdered = false
         }
         if requestedScreenCapture && capture && !cgWorks && otherAppIsFrontmost {
