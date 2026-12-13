@@ -189,8 +189,8 @@ enum AccessibilityClient {
     }
 
     static func move(_ element: AXUIElement, to frame: CGRect, resize: Bool) {
-        if bool(element, kAXFullScreenAttribute) {
-            setBool(element, kAXFullScreenAttribute, false)
+        if bool(element, "AXFullScreen") {
+            setBool(element, "AXFullScreen", false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 write(element, frame: frame, resize: true)
                 setMinimized(element, false)
