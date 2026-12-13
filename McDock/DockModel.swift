@@ -145,9 +145,6 @@ final class DockModel: ObservableObject {
         RunLoop.main.add(timer, forMode: .common)
         poll = timer
 
-        if NSApp.activationPolicy() != .regular {
-            NSApp.setActivationPolicy(.regular)
-        }
         let trusted = AccessibilityClient.readTrust()
         accessibilityTrusted = trusted
         if !defaults.bool(forKey: Keys.didFinishSetup) || !accessibilityTrusted {
@@ -260,12 +257,6 @@ final class DockModel: ObservableObject {
             return
         }
         guard started, !stopped else { return }
-
-        // A menu-bar accessory keeps the permission flags on, then both
-        // window lists come back empty. Stay a normal app while reading.
-        if NSApp.activationPolicy() != .regular {
-            NSApp.setActivationPolicy(.regular)
-        }
 
         if !accessibilityTrusted {
             noteAccessibilityTrust()

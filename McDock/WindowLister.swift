@@ -156,10 +156,6 @@ enum AccessibilityClient {
 
     @discardableResult
     static func prompt() -> Bool {
-        if NSApp.activationPolicy() != .regular {
-            NSApp.setActivationPolicy(.regular)
-        }
-        NSApp.activate()
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let options = [key: true] as CFDictionary
         return readTrust() || AXIsProcessTrustedWithOptions(options)
