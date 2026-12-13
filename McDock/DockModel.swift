@@ -145,17 +145,21 @@ final class DockModel: ObservableObject {
         RunLoop.main.add(timer, forMode: .common)
         poll = timer
 
-        let trusted = AXIsProcessTrusted()
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
+        let trusted = AccessibilityClient.readTrust()
         accessibilityTrusted = trusted
-        if !defaults.bool(forKey: Keys.didFinishSetup) || !trusted {
+        NSApp.setActivationPolicy(.accessory)
+        if !defaults.bool(forKey: Keys.didFinishSetup) || !accessibilityTrusted {
             showSetup()
         } else {
             applyHidePolicy()
         }
-        // Same bundle id as PerScreenDock kept the old TCC row, so macOS would
-        // not prompt for McDock.app and toggling that row left Start disabled.
-        if !trusted {
-            _ = AccessibilityClient.prompt()
+        if !accessibilityTrusted {
+            if AccessibilityClient.prompt() {
+                accessibilityTrusted = true
+            }
         }
         refresh()
     }
@@ -194,7 +198,8 @@ final class DockModel: ObservableObject {
     }
 
     func requestAccessibility() {
-        if AccessibilityClient.prompt() {
+        if noteAccessibilityTrust() || AccessibilityClient.prompt() {
+            accessibilityTrusted = true
             refresh()
             return
         }
@@ -257,11 +262,12 @@ final class DockModel: ObservableObject {
         }
         guard started, !stopped else { return }
 
-        let trusted = AXIsProcessTrusted()
+        if !accessibilityTrusted {
+            noteAccessibilityTrust()
+        }
         let capture = CGPreflightScreenCaptureAccess()
-        if accessibilityTrusted != trusted { accessibilityTrusted = trusted }
         if screenCaptureTrusted != capture { screenCaptureTrusted = capture }
-        guard trusted else {
+        guard accessibilityTrusted else {
             panels.hideAll()
             latest = [:]
             lastSignature = ""
@@ -446,7 +452,7 @@ final class DockModel: ObservableObject {
 
     private func move(pid: pid_t, from source: CGDirectDisplayID, to destination: CGDirectDisplayID) {
         guard source != destination else { return }
-        guard AXIsProcessTrusted() else {
+        guard accessibilityTrusted || noteAccessibilityTrust() else {
             showSetup()
             return
         }
@@ -548,6 +554,13 @@ final class DockModel: ObservableObject {
             return NSWorkspace.shared.icon(forFile: url.path)
         }
         return NSImage(systemSymbolName: "app.fill", accessibilityDescription: app.localizedName) ?? NSImage()
+    }
+
+    @discardableResult
+    private func noteAccessibilityTrust() -> Bool {
+        guard AccessibilityClient.readTrust() else { return false }
+        if !accessibilityTrusted { accessibilityTrusted = true }
+        return true
     }
 
     private func openPrivacy(_ anchor: String) {

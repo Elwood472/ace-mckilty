@@ -142,14 +142,22 @@ enum WindowLister {
 }
 
 enum AccessibilityClient {
-    static var isTrusted: Bool {
-        AXIsProcessTrusted()
+    /// True when System Settings has Accessibility allowed for this app.
+    ///
+    /// `AXIsProcessTrusted()` returns false for the rest of the process once
+    /// the app becomes a menu-bar accessory, even if McDock is already allowed.
+    /// Call this while the app is still a normal app, and treat a successful
+    /// system-wide read as allowed when that API is stuck false.
+    static func readTrust() -> Bool {
+        if AXIsProcessTrusted() { return true }
+        let system = AXUIElementCreateSystemWide()
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &value)
+        return error == .success || error == .noValue
     }
 
     @discardableResult
     static func prompt() -> Bool {
-        // A menu-bar app (LSUIElement / accessory) does not get the system
-        // Accessibility dialog. Become a normal app long enough for it to show.
         let accessory = NSApp.activationPolicy() != .regular
         if accessory {
             NSApp.setActivationPolicy(.regular)
@@ -157,7 +165,7 @@ enum AccessibilityClient {
         NSApp.activate()
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let options = [key: true] as CFDictionary
-        let trusted = AXIsProcessTrustedWithOptions(options)
+        let trusted = readTrust() || AXIsProcessTrustedWithOptions(options)
         if accessory {
             DispatchQueue.main.async {
                 NSApp.setActivationPolicy(.accessory)
@@ -298,10 +306,6 @@ final class AXWatch {
     private var observers: [pid_t: AXObserver] = [:]
 
     func sync(pids: [pid_t]) {
-        guard AccessibilityClient.isTrusted else {
-            stop()
-            return
-        }
         let wanted = Set(pids)
         for pid in observers.keys where !wanted.contains(pid) {
             remove(pid)
