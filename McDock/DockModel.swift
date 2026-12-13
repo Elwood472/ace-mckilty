@@ -65,6 +65,7 @@ final class DockModel: ObservableObject {
     @Published private(set) var screenCaptureTrusted = false
     @Published private(set) var screenCaptureNeedsRestart = false
     @Published var loginItemError: String?
+    @Published private(set) var loginItemNote: String?
 
     var hasFinishedSetup: Bool {
         defaults.bool(forKey: Keys.didFinishSetup)
@@ -112,8 +113,10 @@ final class DockModel: ObservableObject {
             loading = false
         }
         loading = true
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        let status = SMAppService.mainApp.status
+        launchAtLogin = status == .enabled || status == .requiresApproval
         loading = false
+        applyLoginStatus(status)
 
         panels.onActivate = { [weak self] pid, display in
             self?.activate(pid: pid, on: display)
@@ -276,20 +279,16 @@ final class DockModel: ObservableObject {
             minimizedDirty = false
         }
 
-        if !capture {
-            cgWorks = false
-        }
         let onScreen = WindowLister.onScreenWindows()
+        let visible: [RawWindow]
+        let zOrdered: Bool
         if !onScreen.isEmpty {
             cgWorks = true
             if screenCaptureNeedsRestart { screenCaptureNeedsRestart = false }
-        }
-        let visible: [RawWindow]
-        let zOrdered: Bool
-        if cgWorks {
             visible = onScreen
             zOrdered = true
         } else {
+            cgWorks = false
             visible = WindowLister.accessibilityWindows(includeMinimized: false)
             zOrdered = false
         }
@@ -504,11 +503,40 @@ final class DockModel: ObservableObject {
                 try SMAppService.mainApp.unregister()
             }
             if loginItemError != nil { loginItemError = nil }
+            let status = SMAppService.mainApp.status
+            applyLoginStatus(status)
+            if launchAtLogin && status == .requiresApproval {
+                openLoginItems()
+            }
         } catch {
             loginItemError = error.localizedDescription
             loading = true
-            launchAtLogin = !launchAtLogin
+            launchAtLogin = SMAppService.mainApp.status == .enabled
             loading = false
+            applyLoginStatus(SMAppService.mainApp.status)
+        }
+    }
+
+    private func applyLoginStatus(_ status: SMAppService.Status) {
+        switch status {
+        case .requiresApproval:
+            loginItemNote = "Allow McDock in System Settings → General → Login Items."
+        case .notFound:
+            loginItemNote = "Move McDock to the Applications folder, then turn Open at login on again."
+        default:
+            loginItemNote = nil
+        }
+    }
+
+    private func openLoginItems() {
+        let urls = [
+            "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
+            "x-apple.systempreferences:com.apple.preference.users?LoginItems",
+        ]
+        for text in urls {
+            if let url = URL(string: text), NSWorkspace.shared.open(url) {
+                return
+            }
         }
     }
 

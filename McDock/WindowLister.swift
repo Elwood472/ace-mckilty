@@ -25,16 +25,21 @@ enum WindowLister {
         }
     }
 
-    /// Windows currently on screen, front to back. Requires Screen Recording
-    /// before other apps' windows are included.
+    /// Windows currently on screen, front to back.
+    ///
+    /// Screen Recording is not required for bounds and owning pids. It only
+    /// fills in window titles. `CGPreflightScreenCaptureAccess()` stays false
+    /// for the ad-hoc app in /Applications even when that switch is on, and
+    /// returning there dropped every window. The Xcode Debug app passed the
+    /// preflight, so the same list showed icons.
     static func onScreenWindows() -> [RawWindow] {
-        guard CGPreflightScreenCaptureAccess() else { return [] }
-        guard let list = CGWindowListCopyWindowInfo(
+        guard let info = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
-        ) as? [[String: Any]] else {
+        ) else {
             return []
         }
+        let list = dictionaries(in: info)
 
         var windows: [RawWindow] = []
         for entry in list {
@@ -139,6 +144,31 @@ enum WindowLister {
         }
         return CGRect(x: x, y: y, width: width, height: height)
     }
+
+    /// The Swift bridge to `[[String: Any]]` is what the Xcode run uses. When
+    /// that cast comes back empty for a non-empty CoreFoundation array, walk
+    /// the array so the installed app still sees those windows.
+    private static func dictionaries(in info: CFArray) -> [[String: Any]] {
+        if let bridged = info as? [[String: Any]], !bridged.isEmpty {
+            return bridged
+        }
+        let array = info as NSArray
+        guard array.count > 0 else { return [] }
+        var entries: [[String: Any]] = []
+        entries.reserveCapacity(array.count)
+        for case let entry as NSDictionary in array {
+            var copied: [String: Any] = [:]
+            for (key, value) in entry {
+                if let key = key as? String {
+                    copied[key] = value
+                }
+            }
+            if !copied.isEmpty {
+                entries.append(copied)
+            }
+        }
+        return entries
+    }
 }
 
 enum AccessibilityClient {
@@ -163,13 +193,13 @@ enum AccessibilityClient {
 
     static func windows(for pid: pid_t) -> [AXWindow] {
         let application = AXUIElementCreateApplication(pid)
-        _ = AXUIElementSetMessagingTimeout(application, 0.08)
+        _ = AXUIElementSetMessagingTimeout(application, 0.25)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
-              let elements = value as? [AXUIElement] else {
+              let value else {
             return []
         }
-        return elements.compactMap { element in
+        return elements(in: value).compactMap { element in
             guard string(element, kAXRoleAttribute) == (kAXWindowRole as String) else { return nil }
             guard let frame = frame(of: element) else { return nil }
             return AXWindow(
@@ -251,6 +281,22 @@ enum AccessibilityClient {
         var size = CGSize.zero
         guard AXValueGetValue(value, .cgSize, &size) else { return nil }
         return size
+    }
+
+    private static func elements(in raw: CFTypeRef) -> [AXUIElement] {
+        if let bridged = raw as? [AXUIElement], !bridged.isEmpty {
+            return bridged
+        }
+        guard CFGetTypeID(raw) == CFArrayGetTypeID() else { return [] }
+        let array = unsafeBitCast(raw, to: CFArray.self)
+        let count = CFArrayGetCount(array)
+        var elements: [AXUIElement] = []
+        elements.reserveCapacity(count)
+        for index in 0..<count {
+            guard let pointer = CFArrayGetValueAtIndex(array, index) else { continue }
+            elements.append(Unmanaged<AXUIElement>.fromOpaque(pointer).takeUnretainedValue())
+        }
+        return elements
     }
 
     private static func axValue(_ element: AXUIElement, _ attribute: String) -> AXValue? {

@@ -9,6 +9,7 @@ struct MenuContent: View {
         Button("Permissions…") { model.showSetup() }
         Divider()
         Toggle("Hide the macOS Dock", isOn: $model.hideSystemDock)
+        Toggle("Open at login", isOn: $model.launchAtLogin)
         Divider()
         Button("Quit McDock") { NSApp.terminate(nil) }
     }
@@ -41,6 +42,12 @@ struct SettingsView: View {
             Toggle("Show minimized windows on the display they came from", isOn: $model.showMinimized)
             Toggle("Hide the macOS Dock while this app is running", isOn: $model.hideSystemDock)
             Toggle("Open at login", isOn: $model.launchAtLogin)
+            if let loginItemNote = model.loginItemNote {
+                Text(loginItemNote)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let loginItemError = model.loginItemError {
                 Text(loginItemError)
                     .font(.callout)

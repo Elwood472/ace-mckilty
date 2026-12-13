@@ -39,6 +39,6 @@ Turn on **Hide the macOS Dock while this app is running** if you do not want two
 - Minimized windows stay on the dock of the display they came from. Click the dimmed icon to open one there.
 - The menu-bar icon opens Settings, where you can change icon size, magnification, and which edge the docks sit on.
 
-Launch at login works best after you move `McDock.app` to `/Applications`.
+Open at login is the **Open at login** switch in the menu-bar menu and in Settings. It registers McDock with `SMAppService` after the app is in `/Applications`. If the switch does not stick, allow McDock in System Settings → General → Login Items.
 
 Start enables when Accessibility is already allowed for McDock. Screen Recording does not control that button. After allowing Screen Recording, quit and reopen so an icon can follow a window while you drag.
