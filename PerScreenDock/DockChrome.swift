@@ -105,7 +105,7 @@ private final class ScreenDock {
         self.apps = apps
         self.appearance = appearance
         bar.apps = apps
-        bar.appearance = appearance
+        bar.dockAppearance = appearance
         let mouse = mouseInsidePanel
         let frame = bar.layout(on: screen, edge: appearance.edge, mouse: mouse)
         if !panel.frame.equalTo(frame) {
@@ -122,7 +122,7 @@ private final class ScreenDock {
 final class DockBarView: NSView {
     var displayID: CGDirectDisplayID = 0
     var apps: [DockApp] = []
-    var appearance = DockAppearance(iconSize: 48, magnification: 1, edge: .bottom)
+    var dockAppearance = DockAppearance(iconSize: 48, magnification: 1, edge: .bottom)
     var onActivate: ((pid_t) -> Void)?
     var onHide: ((pid_t) -> Void)?
     var onQuit: ((pid_t) -> Void)?
@@ -214,7 +214,7 @@ final class DockBarView: NSView {
         let count = apps.count
         let horizontal = edge == .bottom
         let available = max(120, (horizontal ? visible.width : visible.height) - 16)
-        var base = appearance.iconSize
+        var base = dockAppearance.iconSize
         if count > 0 {
             let rest = pad * 2 + CGFloat(count) * base + CGFloat(count - 1) * spacing
             if rest > available {
@@ -378,7 +378,7 @@ final class DockBarView: NSView {
         restLength: CGFloat
     ) -> [CGFloat] {
         guard count > 0 else { return [] }
-        guard let pointer, appearance.magnification > 1.01 else {
+        guard let pointer, dockAppearance.magnification > 1.01 else {
             return Array(repeating: 1, count: count)
         }
         let sigma = base * 0.9
@@ -386,7 +386,7 @@ final class DockBarView: NSView {
             let center = restCenter(index: index, base: base, spacing: spacing, pad: pad, edge: edge, restLength: restLength)
             let distance = pointer - center
             let influence = exp(-Double(distance * distance) / Double(2 * sigma * sigma))
-            return 1 + (appearance.magnification - 1) * CGFloat(influence)
+            return 1 + (dockAppearance.magnification - 1) * CGFloat(influence)
         }
     }
 
@@ -464,7 +464,7 @@ final class DockBarView: NSView {
         guard let screen = screenForPanel() else { return }
         let mouse = NSEvent.mouseLocation
         let inside = window?.frame.contains(mouse) == true ? mouse : nil
-        let frame = layout(on: screen, edge: appearance.edge, mouse: inside)
+        let frame = layout(on: screen, edge: dockAppearance.edge, mouse: inside)
         if let window, !window.frame.equalTo(frame) {
             window.setFrame(frame, display: true, animate: false)
         }
