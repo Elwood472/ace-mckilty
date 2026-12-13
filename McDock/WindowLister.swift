@@ -62,58 +62,48 @@ enum WindowLister {
         )
     }
 
+    /// CoreGraphics hands back an NSArray of NSDictionaries. Reading those
+    /// through CFDictionaryGetValue dropped every entry: the owner pid and
+    /// bounds never came back, so the capture list was empty even with
+    /// Screen Recording allowed.
     private static func windows(in info: CFArray) -> [RawWindow] {
-        var windows: [RawWindow] = []
-        for index in 0..<CFArrayGetCount(info) {
-            guard let pointer = CFArrayGetValueAtIndex(info, index) else { continue }
-            let entry = Unmanaged<CFDictionary>.fromOpaque(pointer).takeUnretainedValue()
-            let layer = intValue(entry, kCGWindowLayer) ?? 0
-            guard layer == 0 else { continue }
-            let alpha = doubleValue(entry, kCGWindowAlpha) ?? 1
-            guard alpha > 0.01 else { continue }
-            guard let owner = intValue(entry, kCGWindowOwnerPID) else { continue }
-            let pid = pid_t(owner)
-            guard pid != getpid() else { continue }
-            guard let frame = rectValue(entry, kCGWindowBounds),
+        let list = info as NSArray
+        var normal: [RawWindow] = []
+        var anyLayer: [RawWindow] = []
+        for index in 0..<list.count {
+            guard let entry = list.object(at: index) as? NSDictionary else { continue }
+            guard let pid = ownerPID(entry.object(forKey: kCGWindowOwnerPID)), pid != getpid() else { continue }
+            guard let frame = windowBounds(entry.object(forKey: kCGWindowBounds)),
                   frame.width >= 24, frame.height >= 24 else { continue }
             let app = NSRunningApplication(processIdentifier: pid)
-            windows.append(RawWindow(
+            let window = RawWindow(
                 pid: pid,
                 bundleID: app?.bundleIdentifier,
-                title: stringValue(entry, kCGWindowName) ?? "",
+                title: entry.object(forKey: kCGWindowName) as? String ?? "",
                 quartzFrame: frame,
                 minimized: false
-            ))
+            )
+            anyLayer.append(window)
+            let layer = (entry.object(forKey: kCGWindowLayer) as? NSNumber)?.intValue ?? 0
+            let alpha = (entry.object(forKey: kCGWindowAlpha) as? NSNumber)?.doubleValue ?? 1
+            if layer == 0 && alpha > 0.01 {
+                normal.append(window)
+            }
         }
-        return windows
+        return normal.isEmpty ? anyLayer : normal
     }
 
-    private static func rawValue(_ entry: CFDictionary, _ key: CFString) -> AnyObject? {
-        guard let pointer = CFDictionaryGetValue(entry, Unmanaged.passUnretained(key).toOpaque()) else {
-            return nil
-        }
-        return Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue()
+    private static func ownerPID(_ value: Any?) -> pid_t? {
+        if let number = value as? NSNumber { return number.int32Value }
+        if let number = value as? Int32 { return number }
+        if let number = value as? Int { return pid_t(number) }
+        return nil
     }
 
-    private static func intValue(_ entry: CFDictionary, _ key: CFString) -> Int? {
-        guard let value = rawValue(entry, key) as? NSNumber else { return nil }
-        return value.intValue
-    }
-
-    private static func doubleValue(_ entry: CFDictionary, _ key: CFString) -> Double? {
-        guard let value = rawValue(entry, key) as? NSNumber else { return nil }
-        return value.doubleValue
-    }
-
-    private static func stringValue(_ entry: CFDictionary, _ key: CFString) -> String? {
-        rawValue(entry, key) as? String
-    }
-
-    private static func rectValue(_ entry: CFDictionary, _ key: CFString) -> CGRect? {
-        guard let value = rawValue(entry, key) else { return nil }
-        if CFGetTypeID(value) == CFDictionaryGetTypeID() {
+    private static func windowBounds(_ value: Any?) -> CGRect? {
+        guard let value else { return nil }
+        if let dict = value as? NSDictionary {
             var rect = CGRect.zero
-            let dict = unsafeBitCast(value, to: CFDictionary.self)
             if CGRectMakeWithDictionaryRepresentation(dict, &rect) {
                 return rect
             }
@@ -234,11 +224,9 @@ enum AccessibilityClient {
     }
 
     private static func axElements(_ value: CFTypeRef) -> [AXUIElement] {
-        guard CFGetTypeID(value) == CFArrayGetTypeID() else { return [] }
-        let array = unsafeBitCast(value, to: CFArray.self)
-        return (0..<CFArrayGetCount(array)).compactMap { index in
-            guard let pointer = CFArrayGetValueAtIndex(array, index) else { return nil }
-            return Unmanaged<AXUIElement>.fromOpaque(pointer).takeUnretainedValue()
+        guard let list = value as? NSArray else { return [] }
+        return (0..<list.count).map { index in
+            unsafeBitCast(list.object(at: index) as AnyObject, to: AXUIElement.self)
         }
     }
 
@@ -321,7 +309,7 @@ enum AccessibilityClient {
             return nil
         }
         guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
-        return (value as! AXValue)
+        return unsafeBitCast(value, to: AXValue.self)
     }
 
     private static func string(_ element: AXUIElement, _ attribute: String) -> String {

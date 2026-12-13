@@ -434,7 +434,6 @@ final class DockBarView: NSView {
         }
         for app in apps {
             let view: DockIconView
-            let isNew = iconViews[app.id] == nil
             if let existing = iconViews[app.id] {
                 view = existing
             } else {
@@ -450,13 +449,7 @@ final class DockBarView: NSView {
                 onQuit: { [weak self] in self?.onQuit?(app.pid) },
                 onReveal: { [weak self] in self?.onReveal?(app.pid) }
             )
-            if isNew {
-                view.alphaValue = 0
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.16
-                    view.animator().alphaValue = 1
-                }
-            }
+            view.alphaValue = 1
         }
     }
 
