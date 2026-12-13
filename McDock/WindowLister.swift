@@ -166,10 +166,10 @@ enum AccessibilityClient {
         _ = AXUIElementSetMessagingTimeout(application, 0.08)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
-              let value else {
+              let elements = value as? [AXUIElement] else {
             return []
         }
-        return axElements(value).compactMap { element in
+        return elements.compactMap { element in
             guard string(element, kAXRoleAttribute) == (kAXWindowRole as String) else { return nil }
             guard let frame = frame(of: element) else { return nil }
             return AXWindow(
@@ -178,13 +178,6 @@ enum AccessibilityClient {
                 title: string(element, kAXTitleAttribute),
                 minimized: bool(element, kAXMinimizedAttribute)
             )
-        }
-    }
-
-    private static func axElements(_ value: CFTypeRef) -> [AXUIElement] {
-        guard let list = value as? NSArray else { return [] }
-        return (0..<list.count).map { index in
-            unsafeBitCast(list.object(at: index) as AnyObject, to: AXUIElement.self)
         }
     }
 
@@ -267,7 +260,7 @@ enum AccessibilityClient {
             return nil
         }
         guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
-        return unsafeBitCast(value, to: AXValue.self)
+        return (value as! AXValue)
     }
 
     private static func string(_ element: AXUIElement, _ attribute: String) -> String {
