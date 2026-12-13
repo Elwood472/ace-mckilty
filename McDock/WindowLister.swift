@@ -355,7 +355,15 @@ final class AXWatch {
 }
 
 extension NSScreen {
+    /// `NSScreenNumber` is an NSNumber. Casting it to CGDirectDisplayID is nil,
+    /// so every screen id was 0, displayBounds() was empty, and group() dropped
+    /// every window.
     var displayID: CGDirectDisplayID {
-        deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        if let number = deviceDescription[key] as? NSNumber {
+            let id = number.uint32Value
+            if id != 0 { return id }
+        }
+        return 0
     }
 }
