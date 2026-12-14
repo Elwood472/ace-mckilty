@@ -463,26 +463,22 @@ final class DockModel: ObservableObject {
 
     private func activate(itemID: String, pid: pid_t, on display: CGDirectDisplayID) {
         let displays = WindowLister.displayBounds()
-        let axWindows = AccessibilityClient.windows(for: pid).filter {
-            WindowPlacement.displayID(containingCenterOf: $0.quartzFrame, displays: displays) == display
+        let wanted = (latest[display]?.first { $0.id == itemID }?.windows ?? []).filter { window in
+            WindowPlacement.displayID(containingCenterOf: window.quartzFrame, displays: displays) == display
         }
-        let wanted = latest[display]?.first { $0.id == itemID }?.windows ?? []
-        var matches = matchedWindows(wanted, among: axWindows)
-        if matches.isEmpty, axWindows.count == 1 {
-            matches = axWindows
-        }
+        guard !wanted.isEmpty else { return }
+        let matches = matchedWindows(
+            on: display,
+            wanted: wanted,
+            among: AccessibilityClient.windows(for: pid),
+            displays: displays
+        )
+        guard !matches.isEmpty else { return }
         for window in matches {
             if window.minimized {
                 AccessibilityClient.setMinimized(window.element, false)
             }
-            AccessibilityClient.raise(window.element)
-        }
-        AccessibilityClient.focus(pid: pid)
-        let elements = matches.map(\.element)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-            for element in elements {
-                AccessibilityClient.raise(element)
-            }
+            AccessibilityClient.raise(window.element, in: pid)
         }
     }
 
@@ -497,14 +493,15 @@ final class DockModel: ObservableObject {
               let destinationBounds = displays.first(where: { $0.id == destination }) else {
             return
         }
-        let axWindows = AccessibilityClient.windows(for: pid).filter {
-            WindowPlacement.displayID(containingCenterOf: $0.quartzFrame, displays: displays) == source
+        let wanted = (latest[source]?.first { $0.id == itemID }?.windows ?? []).filter { window in
+            WindowPlacement.displayID(containingCenterOf: window.quartzFrame, displays: displays) == source
         }
-        let wanted = latest[source]?.first { $0.id == itemID }?.windows ?? []
-        var matches = matchedWindows(wanted, among: axWindows)
-        if matches.isEmpty, axWindows.count == 1 {
-            matches = axWindows
-        }
+        let matches = matchedWindows(
+            on: source,
+            wanted: wanted,
+            among: AccessibilityClient.windows(for: pid),
+            displays: displays
+        )
         for window in matches {
             let placed = WindowPlacement.moved(
                 window.quartzFrame,
@@ -521,20 +518,51 @@ final class DockModel: ObservableObject {
         }
     }
 
-    /// Pairs each dock item window with a distinct Accessibility window on the same display.
-    private func matchedWindows(_ wanted: [DockWindow], among windows: [AXWindow]) -> [AXWindow] {
+    /// The dock item's frames come from the on-screen list, which is what put
+    /// the icon on this display. Pair each of those windows with its own
+    /// Accessibility element. Never substitute a window whose frame is on
+    /// another display: that is the center Chrome window coming forward when
+    /// the right dock is clicked.
+    private func matchedWindows(
+        on display: CGDirectDisplayID,
+        wanted: [DockWindow],
+        among windows: [AXWindow],
+        displays: [DisplayBounds]
+    ) -> [AXWindow] {
         var remaining = windows
         var matched: [AXWindow] = []
         for target in wanted {
-            guard let index = closestIndex(to: target, in: remaining) else { continue }
-            matched.append(remaining.remove(at: index))
+            if let number = target.windowNumber,
+               let index = remaining.firstIndex(where: { AccessibilityClient.windowID(of: $0.element) == number }) {
+                matched.append(remaining.remove(at: index))
+                continue
+            }
+            let title = target.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !title.isEmpty {
+                let titled = remaining.indices.filter { remaining[$0].title == title }
+                if titled.count == 1 {
+                    matched.append(remaining.remove(at: titled[0]))
+                    continue
+                }
+            }
+            if let index = closestIndex(to: target, on: display, in: remaining, displays: displays) {
+                matched.append(remaining.remove(at: index))
+            }
         }
         return matched
     }
 
-    private func closestIndex(to target: DockWindow, in windows: [AXWindow]) -> Int? {
+    private func closestIndex(
+        to target: DockWindow,
+        on display: CGDirectDisplayID,
+        in windows: [AXWindow],
+        displays: [DisplayBounds]
+    ) -> Int? {
         var best: (index: Int, distance: CGFloat)?
         for (index, window) in windows.enumerated() {
+            guard WindowPlacement.displayID(containingCenterOf: window.quartzFrame, displays: displays) == display else {
+                continue
+            }
             let dx = window.quartzFrame.midX - target.quartzFrame.midX
             let dy = window.quartzFrame.midY - target.quartzFrame.midY
             let dw = window.quartzFrame.width - target.quartzFrame.width

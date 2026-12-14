@@ -1,6 +1,9 @@
 import AppKit
 import ApplicationServices
 
+@_silgen_name("_AXUIElementGetWindow")
+private func copyWindowID(_ element: AXUIElement, _ identifier: UnsafeMutablePointer<CGWindowID>) -> AXError
+
 struct RawWindow {
     var pid: pid_t
     var bundleID: String?
@@ -219,10 +222,40 @@ enum AccessibilityClient {
         setBool(element, kAXMainAttribute, true)
     }
 
+    /// The window number from the on-screen list. Chrome's Accessibility frame
+    /// can describe a different display than the one the window is actually on.
+    static func windowID(of element: AXUIElement) -> CGWindowID? {
+        var identifier = CGWindowID(0)
+        guard copyWindowID(element, &identifier) == .success, identifier != 0 else { return nil }
+        return identifier
+    }
+
+    /// Raises this window and activates the app. Chrome treats activation as
+    /// "focus whichever window was key," so a click on the right dock was
+    /// bringing the center window forward. The focused window is set again
+    /// after activation.
+    static func raise(_ element: AXUIElement, in pid: pid_t) {
+        let application = AXUIElementCreateApplication(pid)
+        focus(element, of: application)
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+        for delay in [0.0, 0.12] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                focus(element, of: application)
+            }
+        }
+    }
+
     static func focus(pid: pid_t) {
         let application = AXUIElementCreateApplication(pid)
         setBool(application, kAXFrontmostAttribute, true)
         _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+    }
+
+    private static func focus(_ element: AXUIElement, of application: AXUIElement) {
+        AXUIElementSetAttributeValue(application, kAXFocusedWindowAttribute as CFString, element)
+        AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        setBool(element, kAXMainAttribute, true)
+        setBool(application, kAXFrontmostAttribute, true)
     }
 
     static func setMinimized(_ element: AXUIElement, _ minimized: Bool) {
