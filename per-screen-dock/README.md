@@ -33,11 +33,11 @@ Turn on **Hide the macOS Dock while this app is running** if you do not want two
 
 ## Using it
 
-- Click an icon to bring that app’s window on this display forward. Click again to cycle its windows on this display.
+- Click an icon to bring that window forward. An app with one window on a display has one icon. An app with several windows on that display has one icon per window, named with the window title.
 - Option-click, or right-click and choose Hide, to hide the app. Command-click reveals it in Finder. Right-click and choose Quit to quit it.
-- Drag an icon onto another display’s dock to move the windows that are on this display. Windows already on a third display stay where they are.
+- Drag an icon onto another display’s dock to move that window. Windows already on a third display stay where they are.
 - Minimized windows stay on the dock of the display they came from. Click the dimmed icon to open one there.
-- The menu-bar icon opens Settings, where you can change icon size, magnification, and which edge the docks sit on.
+- The menu-bar icon’s Settings… item opens Settings, where you can change icon size, magnification, which edge the docks sit on, and open at login.
 
 Open at login is the **Open at login** switch in the menu-bar menu and in Settings. It registers McDock with `SMAppService` after the app is in `/Applications`. If the switch does not stick, allow McDock in System Settings → General → Login Items.
 

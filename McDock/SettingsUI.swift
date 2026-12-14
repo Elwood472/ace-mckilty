@@ -143,6 +143,31 @@ struct SetupView: View {
     }
 }
 
+final class SettingsPresenter {
+    static let shared = SettingsPresenter()
+
+    private var window: NSWindow?
+
+    func show() {
+        NSApp.activate()
+        if window == nil {
+            let host = NSHostingController(rootView: SettingsView())
+            let window = NSWindow(contentViewController: host)
+            window.title = "Settings"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.hidesOnDeactivate = false
+            window.collectionBehavior = [.moveToActiveSpace]
+            host.view.layoutSubtreeIfNeeded()
+            let fitted = host.view.fittingSize
+            window.setContentSize(NSSize(width: 540, height: max(fitted.height, 480)))
+            self.window = window
+        }
+        window?.center()
+        window?.makeKeyAndOrderFront(nil)
+    }
+}
+
 final class SetupPresenter {
     static let shared = SetupPresenter()
 

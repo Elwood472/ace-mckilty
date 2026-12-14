@@ -5,11 +5,11 @@ extension NSPasteboard.PasteboardType {
 }
 
 final class DockPanelController {
-    var onActivate: ((pid_t, CGDirectDisplayID) -> Void)?
+    var onActivate: ((String, pid_t, CGDirectDisplayID) -> Void)?
     var onHide: ((pid_t) -> Void)?
     var onQuit: ((pid_t) -> Void)?
     var onReveal: ((pid_t) -> Void)?
-    var onMove: ((pid_t, CGDirectDisplayID, CGDirectDisplayID) -> Void)?
+    var onMove: ((String, pid_t, CGDirectDisplayID, CGDirectDisplayID) -> Void)?
 
     private var docks: [CGDirectDisplayID: ScreenDock] = [:]
     private var knownScreens: Set<CGDirectDisplayID> = []
@@ -45,11 +45,11 @@ final class DockPanelController {
 
     private func makeDock(id: CGDirectDisplayID) -> ScreenDock {
         let dock = ScreenDock(displayID: id)
-        dock.bar.onActivate = { [weak self] pid in self?.onActivate?(pid, id) }
+        dock.bar.onActivate = { [weak self] itemID, pid in self?.onActivate?(itemID, pid, id) }
         dock.bar.onHide = { [weak self] pid in self?.onHide?(pid) }
         dock.bar.onQuit = { [weak self] pid in self?.onQuit?(pid) }
         dock.bar.onReveal = { [weak self] pid in self?.onReveal?(pid) }
-        dock.bar.onMove = { [weak self] pid, source in self?.onMove?(pid, source, id) }
+        dock.bar.onMove = { [weak self] itemID, pid, source in self?.onMove?(itemID, pid, source, id) }
         return dock
     }
 }
@@ -123,11 +123,11 @@ final class DockBarView: NSView {
     var displayID: CGDirectDisplayID = 0
     var apps: [DockApp] = []
     var dockAppearance = DockAppearance(iconSize: 48, magnification: 1, edge: .bottom)
-    var onActivate: ((pid_t) -> Void)?
+    var onActivate: ((String, pid_t) -> Void)?
     var onHide: ((pid_t) -> Void)?
     var onQuit: ((pid_t) -> Void)?
     var onReveal: ((pid_t) -> Void)?
-    var onMove: ((pid_t, CGDirectDisplayID) -> Void)?
+    var onMove: ((String, pid_t, CGDirectDisplayID) -> Void)?
 
     private var iconViews: [String: DockIconView] = [:]
     private var dropHighlight = false
@@ -194,13 +194,8 @@ final class DockBarView: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         dropHighlight = false
         needsDisplay = true
-        guard let raw = sender.draggingPasteboard.string(forType: .mcDockApp) else { return false }
-        let parts = raw.split(separator: "|")
-        guard parts.count == 2, let pid = pid_t(parts[0]), let source = CGDirectDisplayID(parts[1]) else {
-            return false
-        }
-        guard source != displayID else { return false }
-        onMove?(pid, source)
+        guard let drag = draggedItem(sender), drag.display != displayID else { return false }
+        onMove?(drag.itemID, drag.pid, drag.display)
         return true
     }
 
@@ -444,7 +439,7 @@ final class DockBarView: NSView {
             view.configure(
                 app: app,
                 displayID: displayID,
-                onActivate: { [weak self] in self?.onActivate?(app.pid) },
+                onActivate: { [weak self] in self?.onActivate?(app.id, app.pid) },
                 onHide: { [weak self] in self?.onHide?(app.pid) },
                 onQuit: { [weak self] in self?.onQuit?(app.pid) },
                 onReveal: { [weak self] in self?.onReveal?(app.pid) }
@@ -468,10 +463,16 @@ final class DockBarView: NSView {
     }
 
     private func sourceDisplay(_ sender: NSDraggingInfo) -> CGDirectDisplayID? {
+        draggedItem(sender)?.display
+    }
+
+    private func draggedItem(_ sender: NSDraggingInfo) -> (pid: pid_t, display: CGDirectDisplayID, itemID: String)? {
         guard let raw = sender.draggingPasteboard.string(forType: .mcDockApp) else { return nil }
-        let parts = raw.split(separator: "|")
-        guard parts.count == 2 else { return nil }
-        return CGDirectDisplayID(parts[1])
+        let parts = raw.split(separator: "|", maxSplits: 2).map(String.init)
+        guard parts.count == 3, let pid = pid_t(parts[0]), let display = CGDirectDisplayID(parts[1]) else {
+            return nil
+        }
+        return (pid, display, parts[2])
     }
 }
 
@@ -511,7 +512,7 @@ private final class DockIconView: NSView, NSDraggingSource {
         image = app.icon
         frontmost = app.isFrontmost
         dimmed = app.minimizedOnly
-        dragPayload = "\(app.pid)|\(displayID)"
+        dragPayload = "\(app.pid)|\(displayID)|\(app.id)"
         toolTip = app.name
         self.onActivate = onActivate
         self.onHide = onHide

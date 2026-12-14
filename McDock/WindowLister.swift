@@ -7,6 +7,7 @@ struct RawWindow {
     var title: String
     var quartzFrame: CGRect
     var minimized: Bool
+    var windowNumber: UInt32? = nil
 }
 
 struct AXWindow {
@@ -54,12 +55,14 @@ enum WindowLister {
                   app.activationPolicy == .regular,
                   !app.isHidden else { continue }
             let title = entry[kCGWindowName as String] as? String ?? ""
+            let rawNumber = (entry[kCGWindowNumber as String] as? NSNumber)?.uint32Value
             windows.append(RawWindow(
                 pid: pid,
                 bundleID: app.bundleIdentifier,
                 title: title,
                 quartzFrame: frame,
-                minimized: false
+                minimized: false,
+                windowNumber: rawNumber == 0 ? nil : rawNumber
             ))
         }
         return windows

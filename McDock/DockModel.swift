@@ -6,6 +6,7 @@ struct DockWindow {
     var quartzFrame: CGRect
     var title: String
     var minimized: Bool
+    var windowNumber: UInt32?
 }
 
 struct DockApp: Identifiable {
@@ -13,7 +14,7 @@ struct DockApp: Identifiable {
     let pid: pid_t
     let name: String
     let icon: NSImage
-    let isFrontmost: Bool
+    var isFrontmost: Bool
     let minimizedOnly: Bool
     let windows: [DockWindow]
 }
@@ -85,7 +86,6 @@ final class DockModel: ObservableObject {
     private var lastMinimizedFetch = Date.distantPast
     private var latest: [CGDirectDisplayID: [DockApp]] = [:]
     private var lastSignature = ""
-    private var cycle: [String: Int] = [:]
     private var poll: Timer?
     private var refreshItem: DispatchWorkItem?
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -118,8 +118,8 @@ final class DockModel: ObservableObject {
         loading = false
         applyLoginStatus(status)
 
-        panels.onActivate = { [weak self] pid, display in
-            self?.activate(pid: pid, on: display)
+        panels.onActivate = { [weak self] itemID, pid, display in
+            self?.activate(itemID: itemID, pid: pid, on: display)
         }
         panels.onHide = { pid in
             NSRunningApplication(processIdentifier: pid)?.hide()
@@ -131,8 +131,8 @@ final class DockModel: ObservableObject {
             guard let url = NSRunningApplication(processIdentifier: pid)?.bundleURL else { return }
             NSWorkspace.shared.activateFileViewerSelecting([url])
         }
-        panels.onMove = { [weak self] pid, source, destination in
-            self?.move(pid: pid, from: source, to: destination)
+        panels.onMove = { [weak self] itemID, pid, source, destination in
+            self?.move(itemID: itemID, pid: pid, from: source, to: destination)
         }
 
         watch.onWindowsChanged = { [weak self] in self?.scheduleRefresh() }
@@ -185,8 +185,13 @@ final class DockModel: ObservableObject {
     }
 
     func showSettings() {
-        NSApp.activate()
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        // The menu item is wired to this method. `showSettingsWindow:` never
+        // arrives: an accessory menu-bar app has no main menu to receive it,
+        // so the click did nothing. Open the existing Settings view after the
+        // menu closes.
+        DispatchQueue.main.async {
+            SettingsPresenter.shared.show()
+        }
     }
 
     func finishSetup(hideMacDock: Bool) {
@@ -332,14 +337,13 @@ final class DockModel: ObservableObject {
 
     private func group(_ windows: [RawWindow], zOrdered: Bool) -> [CGDirectDisplayID: [DockApp]] {
         let displays = WindowLister.displayBounds()
-        struct Bucket {
+        struct Collected {
             var pid: pid_t
             var name: String
             var icon: NSImage
-            var windows: [DockWindow] = []
-            var frontRank: Int?
+            var windows: [(rank: Int, window: RawWindow)] = []
         }
-        var buckets: [CGDirectDisplayID: [String: Bucket]] = [:]
+        var buckets: [CGDirectDisplayID: [String: Collected]] = [:]
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
 
         for (rank, window) in windows.enumerated() {
@@ -350,20 +354,12 @@ final class DockModel: ObservableObject {
             }
             let key = window.bundleID ?? "pid:\(window.pid)"
             var map = buckets[displayID] ?? [:]
-            var bucket = map[key] ?? Bucket(
+            var bucket = map[key] ?? Collected(
                 pid: window.pid,
                 name: app.localizedName ?? window.bundleID ?? "App",
                 icon: icon(for: app)
             )
-            bucket.windows.append(DockWindow(
-                quartzFrame: window.quartzFrame,
-                title: window.title,
-                minimized: window.minimized
-            ))
-            if !window.minimized && bucket.frontRank == nil {
-                bucket.frontRank = rank
-                bucket.pid = window.pid
-            }
+            bucket.windows.append((rank, window))
             map[key] = bucket
             buckets[displayID] = map
         }
@@ -371,29 +367,84 @@ final class DockModel: ObservableObject {
         var result: [CGDirectDisplayID: [DockApp]] = [:]
         for display in displays {
             let map = buckets[display.id] ?? [:]
-            let bestRank = map.values.compactMap(\.frontRank).min()
-            let apps = map.map { key, bucket -> DockApp in
-                let visible = bucket.windows.contains { !$0.minimized }
-                let frontmost: Bool
-                if zOrdered {
-                    frontmost = bucket.frontRank != nil && bucket.frontRank == bestRank
-                } else {
-                    frontmost = visible && bucket.pid == frontPID
-                }
-                return DockApp(
-                    id: key,
-                    pid: bucket.pid,
-                    name: bucket.name,
-                    icon: bucket.icon,
-                    isFrontmost: frontmost,
-                    minimizedOnly: !visible && !bucket.windows.isEmpty,
-                    windows: bucket.windows
-                )
+            struct Item {
+                var app: DockApp
+                var rank: Int
             }
-            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            result[display.id] = apps
+            var items: [Item] = []
+            let orderedApps = map.sorted {
+                $0.value.name.localizedCaseInsensitiveCompare($1.value.name) == .orderedAscending
+            }
+            for (key, bucket) in orderedApps {
+                let ordered = bucket.windows.sorted { lhs, rhs in
+                    let byTitle = lhs.window.title.localizedCaseInsensitiveCompare(rhs.window.title)
+                    if byTitle != .orderedSame { return byTitle == .orderedAscending }
+                    return lhs.rank < rhs.rank
+                }
+                let multiple = ordered.count > 1
+                var usedNames = Set<String>()
+                for (offset, entry) in ordered.enumerated() {
+                    let window = entry.window
+                    let id: String
+                    let name: String
+                    if multiple {
+                        if let number = window.windowNumber {
+                            id = "\(key)#\(number)"
+                        } else {
+                            id = "\(key)#\(offset)"
+                        }
+                        let title = window.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let proposed = title.isEmpty ? "\(bucket.name) \(offset + 1)" : title
+                        name = uniqueLabel(proposed, used: &usedNames)
+                    } else {
+                        id = key
+                        name = bucket.name
+                    }
+                    items.append(Item(
+                        app: DockApp(
+                            id: id,
+                            pid: bucket.pid,
+                            name: name,
+                            icon: bucket.icon,
+                            isFrontmost: false,
+                            minimizedOnly: window.minimized,
+                            windows: [DockWindow(
+                                quartzFrame: window.quartzFrame,
+                                title: window.title,
+                                minimized: window.minimized,
+                                windowNumber: window.windowNumber
+                            )]
+                        ),
+                        rank: entry.rank
+                    ))
+                }
+            }
+            let frontRank = zOrdered
+                ? items.filter { !$0.app.minimizedOnly }.map(\.rank).min()
+                : nil
+            var markedFront = false
+            result[display.id] = items.map { item in
+                var app = item.app
+                if zOrdered, let frontRank {
+                    app.isFrontmost = item.rank == frontRank
+                } else if !markedFront, app.pid == frontPID, !app.minimizedOnly {
+                    app.isFrontmost = true
+                    markedFront = true
+                }
+                return app
+            }
         }
         return result
+    }
+
+    private func uniqueLabel(_ proposed: String, used: inout Set<String>) -> String {
+        if used.insert(proposed).inserted { return proposed }
+        var suffix = 2
+        while true {
+            let candidate = "\(proposed) \(suffix)"
+            if used.insert(candidate).inserted { return candidate }
+            suffix += 1
+        }
     }
 
     private func isFinderDesktop(_ window: RawWindow, displays: [DisplayBounds]) -> Bool {
@@ -410,42 +461,32 @@ final class DockModel: ObservableObject {
         return displayArea > 1 && windowArea / displayArea > 0.9
     }
 
-    private func activate(pid: pid_t, on display: CGDirectDisplayID) {
-        let windows = AccessibilityClient.windows(for: pid).filter {
-            WindowPlacement.displayID(
-                containingCenterOf: $0.quartzFrame,
-                displays: WindowLister.displayBounds()
-            ) == display
+    private func activate(itemID: String, pid: pid_t, on display: CGDirectDisplayID) {
+        let displays = WindowLister.displayBounds()
+        let axWindows = AccessibilityClient.windows(for: pid).filter {
+            WindowPlacement.displayID(containingCenterOf: $0.quartzFrame, displays: displays) == display
         }
-        let visible = windows.filter { !$0.minimized }
-        let key = "\(pid)|\(display)"
-        let isFront = latest[display]?.first { $0.pid == pid }?.isFrontmost == true
-
-        if visible.isEmpty {
-            if let window = windows.first(where: \.minimized) {
+        let wanted = latest[display]?.first { $0.id == itemID }?.windows ?? []
+        var matches = matchedWindows(wanted, among: axWindows)
+        if matches.isEmpty, axWindows.count == 1 {
+            matches = axWindows
+        }
+        for window in matches {
+            if window.minimized {
                 AccessibilityClient.setMinimized(window.element, false)
-                AccessibilityClient.raise(window.element)
             }
-            AccessibilityClient.focus(pid: pid)
-            return
-        }
-
-        let index: Int
-        if isFront, visible.count > 1 {
-            index = ((cycle[key] ?? 0) + 1) % visible.count
-        } else {
-            index = 0
-        }
-        cycle[key] = index
-        let window = visible[index]
-        AccessibilityClient.raise(window.element)
-        AccessibilityClient.focus(pid: pid)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
             AccessibilityClient.raise(window.element)
+        }
+        AccessibilityClient.focus(pid: pid)
+        let elements = matches.map(\.element)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+            for element in elements {
+                AccessibilityClient.raise(element)
+            }
         }
     }
 
-    private func move(pid: pid_t, from source: CGDirectDisplayID, to destination: CGDirectDisplayID) {
+    private func move(itemID: String, pid: pid_t, from source: CGDirectDisplayID, to destination: CGDirectDisplayID) {
         guard source != destination else { return }
         guard accessibilityTrusted || noteAccessibilityTrust() else {
             showSetup()
@@ -456,10 +497,15 @@ final class DockModel: ObservableObject {
               let destinationBounds = displays.first(where: { $0.id == destination }) else {
             return
         }
-        let windows = AccessibilityClient.windows(for: pid).filter {
+        let axWindows = AccessibilityClient.windows(for: pid).filter {
             WindowPlacement.displayID(containingCenterOf: $0.quartzFrame, displays: displays) == source
         }
-        for window in windows {
+        let wanted = latest[source]?.first { $0.id == itemID }?.windows ?? []
+        var matches = matchedWindows(wanted, among: axWindows)
+        if matches.isEmpty, axWindows.count == 1 {
+            matches = axWindows
+        }
+        for window in matches {
             let placed = WindowPlacement.moved(
                 window.quartzFrame,
                 from: sourceBounds.quartz,
@@ -473,6 +519,34 @@ final class DockModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.refresh()
         }
+    }
+
+    /// Pairs each dock item window with a distinct Accessibility window on the same display.
+    private func matchedWindows(_ wanted: [DockWindow], among windows: [AXWindow]) -> [AXWindow] {
+        var remaining = windows
+        var matched: [AXWindow] = []
+        for target in wanted {
+            guard let index = closestIndex(to: target, in: remaining) else { continue }
+            matched.append(remaining.remove(at: index))
+        }
+        return matched
+    }
+
+    private func closestIndex(to target: DockWindow, in windows: [AXWindow]) -> Int? {
+        var best: (index: Int, distance: CGFloat)?
+        for (index, window) in windows.enumerated() {
+            let dx = window.quartzFrame.midX - target.quartzFrame.midX
+            let dy = window.quartzFrame.midY - target.quartzFrame.midY
+            let dw = window.quartzFrame.width - target.quartzFrame.width
+            let dh = window.quartzFrame.height - target.quartzFrame.height
+            var distance = (dx * dx) + (dy * dy) + (dw * dw) + (dh * dh)
+            if window.minimized != target.minimized { distance += 1_000_000 }
+            if !target.title.isEmpty, window.title == target.title { distance *= 0.25 }
+            if best == nil || distance < best!.distance {
+                best = (index, distance)
+            }
+        }
+        return best?.index
     }
 
     private func applyHidePolicy() {
