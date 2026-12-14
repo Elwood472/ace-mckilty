@@ -48,6 +48,11 @@ export type ItemFilters = {
   dir?: SortDir;
   q?: string | null;
   onlyNew?: boolean;
+  /**
+   * Shopper view only: drop gifts that are fully purchased.
+   * Ignored for owners and editor view so purchase status cannot leak.
+   */
+  hideBought?: boolean;
   /** Editor view for someone with edit access: no purchase info, sees all items. */
   asEditor?: boolean;
 };
@@ -118,6 +123,20 @@ export async function listVisibleItems(
 
   if (filters.onlyNew) {
     where.push(`(${IS_NEW_GIFT_SQL})`);
+  }
+  // Fully bought: unlimited items with any purchase, or a cap that is used up.
+  // A partial buy (1 of 3) stays visible. Owners and editor view never filter.
+  if (filters.hideBought && !spoilerBlind) {
+    where.push(
+      `not (
+        case
+          when i.quantity is null then
+            coalesce((select sum(p.quantity) from purchases p where p.item_id = i.id), 0) > 0
+          else
+            coalesce((select sum(p.quantity) from purchases p where p.item_id = i.id), 0) >= i.quantity
+        end
+      )`,
+    );
   }
   if (filters.category != null) {
     if (filters.category === "") {

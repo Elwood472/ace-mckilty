@@ -162,6 +162,11 @@ export default async function ListPage({ params, searchParams }: Props) {
   const maxPrice = one(sp.maxPrice) ? Number(one(sp.maxPrice)) : null;
   const source = one(sp.source);
   const onlyNew = one(sp.new) === "1";
+  // Shoppers (including shopper/editors in shopper view) can hide gifts that
+  // are fully bought. Owners and editor view never see the control, and a
+  // pasted query param does not filter their list.
+  const showHideBought = !hidePurchases;
+  const hideBought = showHideBought && one(sp.available) === "1";
 
   const items = await listVisibleItems(listId, user.id, {
     sort,
@@ -172,6 +177,7 @@ export default async function ListPage({ params, searchParams }: Props) {
     maxPrice,
     source: source || null,
     onlyNew,
+    hideBought,
     asEditor: editMode,
   });
   const toc = await categoryToc(listId, user.id, editMode);
@@ -275,6 +281,8 @@ export default async function ListPage({ params, searchParams }: Props) {
                   source={source}
                   sources={sources}
                   onlyNew={onlyNew}
+                  hideBought={hideBought}
+                  showHideBought={showHideBought}
                   editMode={editMode && !owner}
                 />
               </div>

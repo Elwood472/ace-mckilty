@@ -106,6 +106,8 @@ export function ListFilters({
   source,
   sources,
   onlyNew,
+  hideBought,
+  showHideBought,
   editMode,
 }: {
   
@@ -119,6 +121,10 @@ export function ListFilters({
   source: string;
   sources: string[];
   onlyNew: boolean;
+  /** Checked state. Only meaningful when showHideBought is true. */
+  hideBought?: boolean;
+  /** Shopper view of someone else's list. Owners and editor view omit this. */
+  showHideBought?: boolean;
   editMode?: boolean;
 }) {
   const selectedSource = canonicalSourceValue(source, sources);
@@ -222,6 +228,18 @@ export function ListFilters({
             </span>
           </span>
         </label>
+        {showHideBought ? (
+          <label className="flex items-center gap-2 text-sm font-semibold">
+            <input
+              type="checkbox"
+              name="available"
+              value="1"
+              defaultChecked={hideBought}
+              onChange={(e) => e.currentTarget.form?.requestSubmit()}
+            />
+            <span>Hide gifts already bought</span>
+          </label>
+        ) : null}
         <button type="submit" className="btn ml-auto py-2 text-sm">
           Apply filters
         </button>
