@@ -209,16 +209,6 @@ final class DockModel: ObservableObject {
         SetupPresenter.shared.show()
     }
 
-    func showSettings() {
-        // The menu item is wired to this method. `showSettingsWindow:` never
-        // arrives: an accessory menu-bar app has no main menu to receive it,
-        // so the click did nothing. Open the existing Settings view after the
-        // menu closes.
-        DispatchQueue.main.async {
-            SettingsPresenter.shared.show()
-        }
-    }
-
     func finishSetup(hideMacDock: Bool) {
         defaults.set(true, forKey: Keys.didFinishSetup)
         hideSystemDock = hideMacDock

@@ -5,7 +5,9 @@ struct MenuContent: View {
     @ObservedObject private var model = DockModel.shared
 
     var body: some View {
-        Button("Settings…") { model.showSettings() }
+        SettingsLink {
+            Text("Settings…")
+        }
         Button("Permissions…") { model.showSetup() }
         Divider()
         Toggle("Hide the macOS Dock", isOn: $model.hideSystemDock)
@@ -59,7 +61,26 @@ struct SettingsView: View {
         }
         .padding(20)
         .frame(width: 540)
+        .background(SettingsWindowFront())
     }
+}
+
+/// The Settings scene is what `SettingsLink` opens. An accessory menu-bar app
+/// does not order that window forward on its own.
+private struct SettingsWindowFront: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        DispatchQueue.main.async {
+            guard let window = view.window else { return }
+            window.hidesOnDeactivate = false
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 struct SetupView: View {
@@ -140,31 +161,6 @@ struct SetupView: View {
             Button(actionTitle, action: action)
                 .disabled(!enabled)
         }
-    }
-}
-
-final class SettingsPresenter {
-    static let shared = SettingsPresenter()
-
-    private var window: NSWindow?
-
-    func show() {
-        NSApp.activate()
-        if window == nil {
-            let host = NSHostingController(rootView: SettingsView())
-            let window = NSWindow(contentViewController: host)
-            window.title = "Settings"
-            window.styleMask = [.titled, .closable]
-            window.isReleasedWhenClosed = false
-            window.hidesOnDeactivate = false
-            window.collectionBehavior = [.moveToActiveSpace]
-            host.view.layoutSubtreeIfNeeded()
-            let fitted = host.view.fittingSize
-            window.setContentSize(NSSize(width: 540, height: max(fitted.height, 480)))
-            self.window = window
-        }
-        window?.center()
-        window?.makeKeyAndOrderFront(nil)
     }
 }
 
