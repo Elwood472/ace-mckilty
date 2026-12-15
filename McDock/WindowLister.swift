@@ -264,7 +264,15 @@ enum AccessibilityClient {
     static func reapplyHandoff() {
         guard !reapplying, shouldRestoreHandoff, let handedOffElement, let handedOffPID else { return }
         reapplying = true
-        raiseOnly(handedOffElement, of: AXUIElementCreateApplication(handedOffPID))
+        let application = AXUIElementCreateApplication(handedOffPID)
+        raiseOnly(handedOffElement, of: application)
+        // McDock took key again. Yield while it is still active, then activate
+        // once. Deactivating first drops the request, which is why the click
+        // changed nothing.
+        if restoredGeneration != focusGeneration {
+            restoredGeneration = focusGeneration
+            activateOnce(handedOffPID)
+        }
         reapplying = false
     }
 
@@ -275,25 +283,25 @@ enum AccessibilityClient {
         handedOffElement = element
         handoffUntil = Date().addingTimeInterval(0.45)
         let application = AXUIElementCreateApplication(pid)
-        if !SettingsSession.shared.isOpen, NSApp.activationPolicy() != .accessory {
-            NSApp.setActivationPolicy(.accessory)
-        }
-        if NSApp.isActive, let running = NSRunningApplication(processIdentifier: pid) {
-            NSApp.yieldActivation(to: running)
-            NSApp.deactivate()
-        }
         raiseOnly(element, of: application)
         setBool(application, kAXFrontmostAttribute, true)
-        // One activation, with no unhide. Empty options do not mean
-        // "every window." A second activation is what ordered the other
-        // screens' windows forward and put the first window back on top.
-        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+        activateOnce(pid)
         for delay in [0.0, 0.12] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard generation == focusGeneration else { return }
                 raiseOnly(element, of: application)
             }
         }
+    }
+
+    /// Makes this app frontmost without unhiding it. Unhide orders every
+    /// window forward. Deactivate-before-activate drops the focus change.
+    private static func activateOnce(_ pid: pid_t) {
+        guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
+        if NSApp.isActive {
+            NSApp.yieldActivation(to: running)
+        }
+        running.activate(options: [])
     }
 
     /// Raises this element and makes it the focused window. Does not unhide
@@ -308,6 +316,7 @@ enum AccessibilityClient {
     private static var handedOffElement: AXUIElement?
     private static var handoffUntil = Date.distantPast
     private static var focusGeneration = 0
+    private static var restoredGeneration = 0
     private static var reapplying = false
 
     static func setMinimized(_ element: AXUIElement, _ minimized: Bool) {

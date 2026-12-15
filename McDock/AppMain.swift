@@ -45,7 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         guard NSEvent.pressedMouseButtons == 0 else { return }
         if AccessibilityClient.shouldRestoreHandoff {
-            NSApp.deactivate()
             AccessibilityClient.reapplyHandoff()
             return
         }
