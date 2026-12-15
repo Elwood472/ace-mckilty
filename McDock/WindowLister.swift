@@ -280,30 +280,45 @@ enum AccessibilityClient {
         for delay in [0.0, 0.12] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard generation == focusGeneration else { return }
-                raiseOnly(element, of: application)
+                // Raise this element only. A second activation orders the
+                // app's other windows forward.
+                AXUIElementSetAttributeValue(application, kAXFocusedWindowAttribute as CFString, element)
+                AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+                setBool(element, kAXMainAttribute, true)
             }
         }
     }
 
-    /// The dock is a nonactivating panel, so McDock is not frontmost when the
-    /// icon is clicked. `activate(options:)` is ignored in that case.
-    /// `activate(from:)` is the click's own request. Unhiding orders every
-    /// window of the app forward, so this never unhides.
+    /// One user-initiated activation, with no unhide. Unhiding orders every
+    /// window of the app forward. The offscreen settings host is resigned
+    /// first so its title string is never treated as the key window.
     private static func activateOnce(_ pid: pid_t) {
+        guard !activating else { return }
         guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
+        activating = true
+        resignSettingsHost()
         if NSApp.isActive {
             NSApp.yieldActivation(to: running)
         }
-        _ = running.activate(from: NSRunningApplication.current, options: [])
+        if !running.activate(from: NSRunningApplication.current, options: []) {
+            running.activate(options: [.activateIgnoringOtherApps])
+        }
+        activating = false
+    }
+
+    private static func resignSettingsHost() {
+        for window in NSApp.windows where window.identifier?.rawValue == "settings-host" && window.isKeyWindow {
+            window.resignKey()
+        }
     }
 
     /// Raises this element and makes it the focused window. Does not unhide
-    /// the app and does not activate it.
+    /// the app and does not activate it. Frontmost is not set here: that
+    /// asks the app to order every window forward.
     private static func raiseOnly(_ element: AXUIElement, of application: AXUIElement) {
         AXUIElementSetAttributeValue(application, kAXFocusedWindowAttribute as CFString, element)
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
         setBool(element, kAXMainAttribute, true)
-        setBool(application, kAXFrontmostAttribute, true)
     }
 
     private static var handedOffPID: pid_t?
@@ -311,6 +326,7 @@ enum AccessibilityClient {
     private static var handoffUntil = Date.distantPast
     private static var focusGeneration = 0
     private static var reapplying = false
+    private static var activating = false
 
     static func setMinimized(_ element: AXUIElement, _ minimized: Bool) {
         setBool(element, kAXMinimizedAttribute, minimized)

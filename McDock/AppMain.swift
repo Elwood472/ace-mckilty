@@ -61,17 +61,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// The Settings scene window on newer macOS is a glass window whose
 /// `canBecomeKeyWindow` returns false, so `makeKeyWindow` does nothing.
+/// The hidden settings host is the same kind of window and must still refuse
+/// key, or a dock click leaves McDock frontmost.
 private enum GlassSettingsWindow {
     static func allowKey() {
         let names = ["_NSGlassEffectWindow", "AppKit._NSGlassEffectWindow"]
         let selector = NSSelectorFromString("canBecomeKeyWindow")
+        let implementation = unsafeBitCast(
+            mcdockGlassCanBecomeKey as @convention(c) (AnyObject, Selector) -> Int8,
+            to: IMP.self
+        )
         for name in names {
             guard let cls: AnyClass = NSClassFromString(name),
                   let method = class_getInstanceMethod(cls, selector) else {
                 continue
             }
-            let block: @convention(block) (AnyObject) -> Bool = { _ in true }
-            let implementation = imp_implementationWithBlock(block)
             if let superclass = class_getSuperclass(cls),
                class_getInstanceMethod(superclass, selector) == method {
                 class_addMethod(cls, selector, implementation, "c@:")
@@ -81,4 +85,13 @@ private enum GlassSettingsWindow {
             return
         }
     }
+}
+
+private func mcdockGlassCanBecomeKey(_ object: AnyObject, _ cmd: Selector) -> Int8 {
+    _ = cmd
+    guard let window = object as? NSWindow else { return 1 }
+    if window.identifier?.rawValue == "settings-host" || window.alphaValue == 0 {
+        return 0
+    }
+    return 1
 }

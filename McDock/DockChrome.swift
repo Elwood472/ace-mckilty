@@ -54,6 +54,14 @@ final class DockPanelController {
     }
 }
 
+/// A nonactivating panel answers no from `canBecomeKey`. Current macOS then
+/// stops the click inside `NSWindow` before `mouseUp`, so the icon never
+/// focuses a window. This panel can become key; the click yields it immediately.
+private final class DockPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 private final class ScreenDock {
     let displayID: CGDirectDisplayID
     let panel: NSPanel
@@ -63,7 +71,7 @@ private final class ScreenDock {
 
     init(displayID: CGDirectDisplayID) {
         self.displayID = displayID
-        panel = NSPanel(
+        panel = DockPanel(
             contentRect: NSRect(x: 0, y: 0, width: 120, height: 64),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -78,7 +86,7 @@ private final class ScreenDock {
         panel.hasShadow = true
         panel.isMovable = false
         panel.animationBehavior = .none
-        panel.becomesKeyOnlyIfNeeded = true
+        panel.becomesKeyOnlyIfNeeded = false
         panel.acceptsMouseMovedEvents = true
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
