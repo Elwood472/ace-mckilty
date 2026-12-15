@@ -148,19 +148,44 @@ final class DockModel: ObservableObject {
         RunLoop.main.add(timer, forMode: .common)
         poll = timer
 
-        let trusted = AccessibilityClient.readTrust()
-        accessibilityTrusted = trusted
-        if !defaults.bool(forKey: Keys.didFinishSetup) || !accessibilityTrusted {
-            showSetup()
-        } else {
+        if noteAccessibilityTrust() {
+            // Already allowed. Login used to open Permissions because the first
+            // Accessibility read can fail before the session is ready, and any
+            // failure was treated as setup still unfinished.
+            noteSetupFinished()
             applyHidePolicy()
-        }
-        if !accessibilityTrusted {
-            if AccessibilityClient.prompt() {
-                accessibilityTrusted = true
-            }
+        } else {
+            let attempts = defaults.bool(forKey: Keys.didFinishSetup) ? 4 : 1
+            recheckTrustBeforeSetup(attemptsLeft: attempts)
         }
         refresh()
+    }
+
+    /// Accessibility is the permission the docks require. Screen Recording is
+    /// optional, so a missing or not-yet-applied recording grant does not open
+    /// Permissions. Login can answer the Accessibility read late, so an
+    /// already finished setup gets a few tries before the form is shown.
+    private func recheckTrustBeforeSetup(attemptsLeft: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, !self.stopped else { return }
+            if self.noteAccessibilityTrust() {
+                self.noteSetupFinished()
+                self.applyHidePolicy()
+                self.refresh()
+                return
+            }
+            if attemptsLeft > 1 {
+                self.recheckTrustBeforeSetup(attemptsLeft: attemptsLeft - 1)
+                return
+            }
+            self.showSetup()
+        }
+    }
+
+    private func noteSetupFinished() {
+        if !defaults.bool(forKey: Keys.didFinishSetup) {
+            defaults.set(true, forKey: Keys.didFinishSetup)
+        }
     }
 
     func stop() {
