@@ -246,9 +246,9 @@ enum AccessibilityClient {
 
     /// The dock item already knows the on-screen window id. Focus that window
     /// when its Accessibility element was not paired on the first try.
-    static func focus(pid: pid_t, windowID: CGWindowID) {
-        let element = windows(for: pid).first { windowID(of: $0.element) == windowID }?.element
-        becomeKey(element, pid: pid, windowID: windowID)
+    static func focus(pid: pid_t, windowID knownWindowID: CGWindowID) {
+        let element = windows(for: pid).first { windowID(of: $0.element) == knownWindowID }?.element
+        becomeKey(element, pid: pid, windowID: knownWindowID)
     }
 
     static var shouldRestoreHandoff: Bool {
@@ -275,9 +275,9 @@ enum AccessibilityClient {
         reapplying = false
     }
 
-    private static func becomeKey(_ element: AXUIElement?, pid: pid_t, windowID: CGWindowID) {
+    private static func becomeKey(_ element: AXUIElement?, pid: pid_t, windowID knownWindowID: CGWindowID) {
         handedOffPID = pid
-        handedOffWindow = windowID
+        handedOffWindow = knownWindowID
         handedOffElement = element
         handoffUntil = Date().addingTimeInterval(0.45)
         let application = AXUIElementCreateApplication(pid)
