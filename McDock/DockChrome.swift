@@ -54,16 +54,6 @@ final class DockPanelController {
     }
 }
 
-/// Borderless dock panels cannot become key. Refusing `makeKey` here keeps
-/// AppKit from logging that refusal when Settings is opened.
-private final class DockPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
-    override func makeKey() {}
-    override func makeKeyAndOrderFront(_ sender: Any?) {
-        orderFrontRegardless()
-    }
-}
-
 private final class ScreenDock {
     let displayID: CGDirectDisplayID
     let panel: NSPanel
@@ -73,7 +63,7 @@ private final class ScreenDock {
 
     init(displayID: CGDirectDisplayID) {
         self.displayID = displayID
-        panel = DockPanel(
+        panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 120, height: 64),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,

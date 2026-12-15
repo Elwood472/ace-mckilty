@@ -237,10 +237,13 @@ enum AccessibilityClient {
     static func raise(_ element: AXUIElement, in pid: pid_t) {
         let application = AXUIElementCreateApplication(pid)
         focus(element, of: application)
-        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+        handOffActivation(to: pid)
         for delay in [0.0, 0.12] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 focus(element, of: application)
+                if NSApp.isActive {
+                    handOffActivation(to: pid)
+                }
             }
         }
     }
@@ -248,8 +251,28 @@ enum AccessibilityClient {
     static func focus(pid: pid_t) {
         let application = AXUIElementCreateApplication(pid)
         setBool(application, kAXFrontmostAttribute, true)
-        _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+        handOffActivation(to: pid)
     }
+
+    /// McDock is accessory until Settings is shown, and Settings makes it the
+    /// active app. A later dock click then cannot take focus unless this app
+    /// yields. The window that was focused above stays the one on this screen.
+    static func handOffActivation(to pid: pid_t) {
+        guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
+        handedOffPID = pid
+        NSApp.yieldActivation(to: running)
+        running.activate(options: [])
+    }
+
+    static func reapplyHandoff() {
+        guard !reapplying, let handedOffPID, !SettingsSession.shared.isOpen else { return }
+        reapplying = true
+        handOffActivation(to: handedOffPID)
+        reapplying = false
+    }
+
+    private static var handedOffPID: pid_t?
+    private static var reapplying = false
 
     private static func focus(_ element: AXUIElement, of application: AXUIElement) {
         AXUIElementSetAttributeValue(application, kAXFocusedWindowAttribute as CFString, element)

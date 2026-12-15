@@ -9,7 +9,7 @@ struct MenuContent: View {
             // MenuBarExtra turns SettingsLink into showSettingsWindow:, which
             // only logs "Please use SettingsLink" and does not open the scene.
             // A live SwiftUI window calls openSettings after the app can be key.
-            NSApp.setActivationPolicy(.regular)
+            SettingsSession.shared.prepareToOpen()
             NotificationCenter.default.post(name: .mcdockOpenSettings, object: nil)
         }
         Button("Permissions…") { model.showSetup() }
@@ -83,13 +83,13 @@ struct SettingsHost: View {
             .background(SettingsHostHider())
             .onReceive(NotificationCenter.default.publisher(for: .mcdockOpenSettings)) { _ in
                 let open = openSettings
-                NSApp.setActivationPolicy(.regular)
+                SettingsSession.shared.prepareToOpen()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                     NSApp.activate()
                     open()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                         guard let window = settingsSceneWindow() else {
-                            NSApp.setActivationPolicy(.accessory)
+                            SettingsSession.shared.cancel()
                             return
                         }
                         window.hidesOnDeactivate = false
@@ -106,18 +106,36 @@ struct SettingsHost: View {
 private struct SettingsHostHider: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)
-        DispatchQueue.main.async {
-            guard let window = view.window else { return }
-            window.isExcludedFromWindowsMenu = true
-            window.ignoresMouseEvents = true
-            window.alphaValue = 0
-            window.setFrame(NSRect(x: -20000, y: -20000, width: 1, height: 1), display: false)
-            window.orderOut(nil)
-        }
+        DispatchQueue.main.async { hide(view) }
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private func hide(_ view: NSView) {
+        guard let window = view.window else { return }
+        window.isExcludedFromWindowsMenu = true
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0
+        window.hidesOnDeactivate = true
+        window.setFrame(NSRect(x: -20000, y: -20000, width: 1, height: 1), display: false)
+        if !SettingsSession.shared.isOpen {
+            window.orderOut(nil)
+        }
+        guard !SettingsHostHider.watching else { return }
+        SettingsHostHider.watching = true
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: window,
+            queue: .main
+        ) { _ in
+            guard !SettingsSession.shared.isOpen else { return }
+            window.orderOut(nil)
+            AccessibilityClient.reapplyHandoff()
+        }
+    }
+
+    private static var watching = false
 }
 
 private func settingsSceneWindow() -> NSWindow? {
@@ -129,11 +147,23 @@ private func settingsSceneWindow() -> NSWindow? {
     }
 }
 
-private final class SettingsSession {
+final class SettingsSession {
     static let shared = SettingsSession()
+    private(set) var isOpen = false
     private var closeObserver: NSObjectProtocol?
 
+    func prepareToOpen() {
+        isOpen = true
+        NSApp.setActivationPolicy(.regular)
+    }
+
+    func cancel() {
+        isOpen = false
+        NSApp.setActivationPolicy(.accessory)
+    }
+
     func watch(_ window: NSWindow) {
+        isOpen = true
         if let closeObserver {
             NotificationCenter.default.removeObserver(closeObserver)
         }
@@ -142,7 +172,7 @@ private final class SettingsSession {
             object: window,
             queue: .main
         ) { _ in
-            NSApp.setActivationPolicy(.accessory)
+            SettingsSession.shared.cancel()
         }
     }
 }

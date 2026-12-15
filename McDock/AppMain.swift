@@ -30,6 +30,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         GlassSettingsWindow.allowKey()
         NSApp.setActivationPolicy(.accessory)
         DockModel.shared.start()
+        // The hidden settings window can flip a menu-bar app to regular after
+        // launch. Put it back unless Settings is actually opening.
+        for delay in [0.0, 0.2, 0.6] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard !SettingsSession.shared.isOpen else { return }
+                if NSApp.activationPolicy() != .accessory {
+                    NSApp.setActivationPolicy(.accessory)
+                }
+            }
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard !SettingsSession.shared.isOpen else { return }
+        guard NSApp.activationPolicy() != .accessory else { return }
+        let type = NSApp.currentEvent?.type
+        if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+            return
+        }
+        NSApp.setActivationPolicy(.accessory)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -42,13 +62,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 private enum GlassSettingsWindow {
     static func allowKey() {
         let names = ["_NSGlassEffectWindow", "AppKit._NSGlassEffectWindow"]
+        let selector = NSSelectorFromString("canBecomeKeyWindow")
         for name in names {
-            guard let cls = NSClassFromString(name),
-                  let method = class_getInstanceMethod(cls, NSSelectorFromString("canBecomeKeyWindow")) else {
+            guard let cls: AnyClass = NSClassFromString(name),
+                  let method = class_getInstanceMethod(cls, selector) else {
                 continue
             }
             let block: @convention(block) (AnyObject) -> Bool = { _ in true }
-            method_setImplementation(method, imp_implementationWithBlock(block))
+            let implementation = imp_implementationWithBlock(block)
+            if let superclass = class_getSuperclass(cls),
+               class_getInstanceMethod(superclass, selector) == method {
+                class_addMethod(cls, selector, implementation, "c@:")
+            } else {
+                method_setImplementation(method, implementation)
+            }
             return
         }
     }
