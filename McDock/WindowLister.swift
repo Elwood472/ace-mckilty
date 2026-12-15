@@ -304,7 +304,7 @@ enum AccessibilityClient {
             if wasAccessory, !SettingsSession.shared.isOpen {
                 NSApp.setActivationPolicy(.regular)
             }
-            NSApp.activate(options: [.activateIgnoringOtherApps])
+            NSApp.activate()
             resignSettingsHost()
         }
         if NSApp.isActive {
