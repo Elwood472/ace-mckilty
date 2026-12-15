@@ -230,111 +230,81 @@ enum AccessibilityClient {
         return identifier
     }
 
-    /// Raises this window and makes its app key. The element is the window on
-    /// this dock's screen. McDock steps out of the way first so that app can
-    /// become key.
+    /// Raises this one window. Activating Chrome orders every one of its
+    /// windows forward, so this raises only the element for the clicked icon
+    /// and does not activate the app again afterward.
     static func raise(_ element: AXUIElement, in pid: pid_t) {
-        becomeKey(element, pid: pid, windowID: windowID(of: element) ?? 0)
+        raiseOne(element, pid: pid)
     }
 
     static func focus(pid: pid_t) {
         let application = AXUIElementCreateApplication(pid)
-        releaseActivation(for: pid)
         setBool(application, kAXFrontmostAttribute, true)
-        activate(pid)
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
     }
 
     /// The dock item already knows the on-screen window id. Focus that window
     /// when its Accessibility element was not paired on the first try.
     static func focus(pid: pid_t, windowID knownWindowID: CGWindowID) {
-        let element = windows(for: pid).first { windowID(of: $0.element) == knownWindowID }?.element
-        becomeKey(element, pid: pid, windowID: knownWindowID)
+        guard let element = windows(for: pid).first(where: { windowID(of: $0.element) == knownWindowID })?.element else {
+            return
+        }
+        raiseOne(element, pid: pid)
     }
 
     static var shouldRestoreHandoff: Bool {
-        handedOffPID != nil && Date() < handoffUntil
+        handedOffElement != nil && Date() < handoffUntil
     }
 
     static func endHandoff() {
         handoffUntil = .distantPast
+        focusGeneration += 1
     }
 
     static func reapplyHandoff() {
-        guard !reapplying, shouldRestoreHandoff, let handedOffPID else { return }
+        guard !reapplying, shouldRestoreHandoff, let handedOffElement, let handedOffPID else { return }
         reapplying = true
-        let application = AXUIElementCreateApplication(handedOffPID)
-        let element = handedOffElement ?? windows(for: handedOffPID).first {
-            windowID(of: $0.element) == handedOffWindow
-        }?.element
-        if let element {
-            focus(element, of: application)
-        } else {
-            setBool(application, kAXFrontmostAttribute, true)
-        }
-        activate(handedOffPID)
+        raiseOnly(handedOffElement, of: AXUIElementCreateApplication(handedOffPID))
         reapplying = false
     }
 
-    private static func becomeKey(_ element: AXUIElement?, pid: pid_t, windowID knownWindowID: CGWindowID) {
+    private static func raiseOne(_ element: AXUIElement, pid: pid_t) {
+        focusGeneration += 1
+        let generation = focusGeneration
         handedOffPID = pid
-        handedOffWindow = knownWindowID
         handedOffElement = element
         handoffUntil = Date().addingTimeInterval(0.45)
         let application = AXUIElementCreateApplication(pid)
-        releaseActivation(for: pid)
-        if let element {
-            focus(element, of: application)
-        } else {
-            setBool(application, kAXFrontmostAttribute, true)
+        if !SettingsSession.shared.isOpen, NSApp.activationPolicy() != .accessory {
+            NSApp.setActivationPolicy(.accessory)
         }
-        activate(pid)
-        for delay in [0.05, 0.12] {
+        if NSApp.isActive, let running = NSRunningApplication(processIdentifier: pid) {
+            NSApp.yieldActivation(to: running)
+            NSApp.deactivate()
+        }
+        raiseOnly(element, of: application)
+        for delay in [0.0, 0.12] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                guard Date() < handoffUntil else { return }
-                releaseActivation(for: pid)
-                if let element {
-                    focus(element, of: application)
-                }
-                activate(pid)
+                guard generation == focusGeneration else { return }
+                raiseOnly(element, of: application)
             }
         }
     }
 
-    /// McDock stays accessory except while Settings is open. Either way it has
-    /// to stop being the key app before the clicked window can become key.
-    private static func releaseActivation(for pid: pid_t) {
-        if !SettingsSession.shared.isOpen, NSApp.activationPolicy() != .accessory {
-            NSApp.setActivationPolicy(.accessory)
-        }
-        guard NSApp.isActive else { return }
-        if let running = NSRunningApplication(processIdentifier: pid) {
-            NSApp.yieldActivation(to: running)
-        }
-        NSApp.deactivate()
-    }
-
-    private static func activate(_ pid: pid_t) {
-        guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
-        running.unhide()
-        if NSApp.isActive {
-            NSApp.yieldActivation(to: running)
-        }
-        _ = running.activate(from: NSRunningApplication.current, options: [])
-        running.activate(options: [])
-    }
-
-    private static var handedOffPID: pid_t?
-    private static var handedOffWindow: CGWindowID = 0
-    private static var handedOffElement: AXUIElement?
-    private static var handoffUntil = Date.distantPast
-    private static var reapplying = false
-
-    private static func focus(_ element: AXUIElement, of application: AXUIElement) {
+    /// Raises this element and makes it the focused window. Does not unhide
+    /// the app and does not activate it, which is what ordered every Chrome
+    /// window forward on every screen.
+    private static func raiseOnly(_ element: AXUIElement, of application: AXUIElement) {
         AXUIElementSetAttributeValue(application, kAXFocusedWindowAttribute as CFString, element)
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
         setBool(element, kAXMainAttribute, true)
-        setBool(application, kAXFrontmostAttribute, true)
     }
+
+    private static var handedOffPID: pid_t?
+    private static var handedOffElement: AXUIElement?
+    private static var handoffUntil = Date.distantPast
+    private static var focusGeneration = 0
+    private static var reapplying = false
 
     static func setMinimized(_ element: AXUIElement, _ minimized: Bool) {
         setBool(element, kAXMinimizedAttribute, minimized)
