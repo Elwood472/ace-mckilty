@@ -276,6 +276,7 @@ enum AccessibilityClient {
         handoffUntil = Date().addingTimeInterval(0.45)
         let application = AXUIElementCreateApplication(pid)
         raiseOnly(element, of: application)
+        setBool(application, kAXFrontmostAttribute, true)
         activateOnce(pid)
         for delay in [0.0, 0.12] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -290,20 +291,34 @@ enum AccessibilityClient {
     }
 
     /// One user-initiated activation, with no unhide. Unhiding orders every
-    /// window of the app forward. The offscreen settings host is resigned
-    /// first so its title string is never treated as the key window.
+    /// window of the app forward. `activate(from:)` is ignored unless the app
+    /// that received the click is frontmost, so this becomes active, yields,
+    /// and then activates the clicked app once.
     private static func activateOnce(_ pid: pid_t) {
         guard !activating else { return }
         guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
         activating = true
         resignSettingsHost()
+        let wasAccessory = NSApp.activationPolicy() == .accessory
+        if !NSApp.isActive {
+            if wasAccessory, !SettingsSession.shared.isOpen {
+                NSApp.setActivationPolicy(.regular)
+            }
+            NSApp.activate(options: [.activateIgnoringOtherApps])
+            resignSettingsHost()
+        }
         if NSApp.isActive {
             NSApp.yieldActivation(to: running)
         }
-        if !running.activate(from: NSRunningApplication.current, options: []) {
-            running.activate(options: [.activateIgnoringOtherApps])
-        }
+        _ = running.activate(from: NSRunningApplication.current, options: [])
         activating = false
+        guard wasAccessory, !SettingsSession.shared.isOpen else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard !SettingsSession.shared.isOpen, !activating else { return }
+            if NSApp.activationPolicy() != .accessory {
+                NSApp.setActivationPolicy(.accessory)
+            }
+        }
     }
 
     private static func resignSettingsHost() {
