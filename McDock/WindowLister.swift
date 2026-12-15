@@ -230,9 +230,9 @@ enum AccessibilityClient {
         return identifier
     }
 
-    /// Raises this one window and makes its app key. Unhiding or activating
-    /// again orders every Chrome window forward, so those calls happen at most
-    /// once, and the follow-up only raises this element.
+    /// Raises this one window and makes its app key. The app is activated once
+    /// from this click, and the follow-up only raises this element. Unhiding
+    /// would order every window of the app forward.
     static func raise(_ element: AXUIElement, in pid: pid_t) {
         raiseOne(element, pid: pid)
     }
@@ -240,7 +240,7 @@ enum AccessibilityClient {
     static func focus(pid: pid_t) {
         let application = AXUIElementCreateApplication(pid)
         setBool(application, kAXFrontmostAttribute, true)
-        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+        activateOnce(pid)
     }
 
     /// The dock item already knows the on-screen window id. Focus that window
@@ -264,15 +264,7 @@ enum AccessibilityClient {
     static func reapplyHandoff() {
         guard !reapplying, shouldRestoreHandoff, let handedOffElement, let handedOffPID else { return }
         reapplying = true
-        let application = AXUIElementCreateApplication(handedOffPID)
-        raiseOnly(handedOffElement, of: application)
-        // McDock took key again. Yield while it is still active, then activate
-        // once. Deactivating first drops the request, which is why the click
-        // changed nothing.
-        if restoredGeneration != focusGeneration {
-            restoredGeneration = focusGeneration
-            activateOnce(handedOffPID)
-        }
+        raiseOnly(handedOffElement, of: AXUIElementCreateApplication(handedOffPID))
         reapplying = false
     }
 
@@ -284,7 +276,6 @@ enum AccessibilityClient {
         handoffUntil = Date().addingTimeInterval(0.45)
         let application = AXUIElementCreateApplication(pid)
         raiseOnly(element, of: application)
-        setBool(application, kAXFrontmostAttribute, true)
         activateOnce(pid)
         for delay in [0.0, 0.12] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -294,14 +285,16 @@ enum AccessibilityClient {
         }
     }
 
-    /// Makes this app frontmost without unhiding it. Unhide orders every
-    /// window forward. Deactivate-before-activate drops the focus change.
+    /// The dock is a nonactivating panel, so McDock is not frontmost when the
+    /// icon is clicked. `activate(options:)` is ignored in that case.
+    /// `activate(from:)` is the click's own request. Unhiding orders every
+    /// window of the app forward, so this never unhides.
     private static func activateOnce(_ pid: pid_t) {
         guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
         if NSApp.isActive {
             NSApp.yieldActivation(to: running)
         }
-        running.activate(options: [])
+        _ = running.activate(from: NSRunningApplication.current, options: [])
     }
 
     /// Raises this element and makes it the focused window. Does not unhide
@@ -310,13 +303,13 @@ enum AccessibilityClient {
         AXUIElementSetAttributeValue(application, kAXFocusedWindowAttribute as CFString, element)
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
         setBool(element, kAXMainAttribute, true)
+        setBool(application, kAXFrontmostAttribute, true)
     }
 
     private static var handedOffPID: pid_t?
     private static var handedOffElement: AXUIElement?
     private static var handoffUntil = Date.distantPast
     private static var focusGeneration = 0
-    private static var restoredGeneration = 0
     private static var reapplying = false
 
     static func setMinimized(_ element: AXUIElement, _ minimized: Bool) {
