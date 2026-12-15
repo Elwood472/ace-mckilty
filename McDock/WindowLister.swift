@@ -262,7 +262,7 @@ enum AccessibilityClient {
     }
 
     static func reapplyHandoff() {
-        guard !reapplying, shouldRestoreHandoff, let handedOffElement, let handedOffPID else { return }
+        guard !activating, !reapplying, shouldRestoreHandoff, let handedOffElement, let handedOffPID else { return }
         reapplying = true
         raiseOnly(handedOffElement, of: AXUIElementCreateApplication(handedOffPID))
         reapplying = false
@@ -291,39 +291,32 @@ enum AccessibilityClient {
     }
 
     /// One user-initiated activation, with no unhide. Unhiding orders every
-    /// window of the app forward. `activate(from:)` is ignored unless the app
-    /// that received the click is frontmost, so this becomes active, yields,
-    /// and then activates the clicked app once.
+    /// window of the app forward. Resigning the settings host here drops
+    /// McDock's activation, and macOS then ignores the request to focus the
+    /// clicked window.
     private static func activateOnce(_ pid: pid_t) {
         guard !activating else { return }
         guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
         activating = true
-        resignSettingsHost()
-        let wasAccessory = NSApp.activationPolicy() == .accessory
+        let returnToAccessory = NSApp.activationPolicy() == .accessory && !SettingsSession.shared.isOpen
         if !NSApp.isActive {
-            if wasAccessory, !SettingsSession.shared.isOpen {
+            if returnToAccessory {
                 NSApp.setActivationPolicy(.regular)
             }
             NSApp.activate()
-            resignSettingsHost()
         }
         if NSApp.isActive {
             NSApp.yieldActivation(to: running)
         }
         _ = running.activate(from: NSRunningApplication.current, options: [])
+        running.activate(options: NSApplication.ActivationOptions())
         activating = false
-        guard wasAccessory, !SettingsSession.shared.isOpen else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        guard returnToAccessory else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             guard !SettingsSession.shared.isOpen, !activating else { return }
             if NSApp.activationPolicy() != .accessory {
                 NSApp.setActivationPolicy(.accessory)
             }
-        }
-    }
-
-    private static func resignSettingsHost() {
-        for window in NSApp.windows where window.identifier?.rawValue == "settings-host" && window.isKeyWindow {
-            window.resignKey()
         }
     }
 

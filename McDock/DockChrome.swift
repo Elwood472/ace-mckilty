@@ -59,7 +59,7 @@ final class DockPanelController {
 /// clicked window. The click yields that key status immediately.
 private final class DockPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
+    override var canBecomeMain: Bool { true }
 }
 
 private final class ScreenDock {
