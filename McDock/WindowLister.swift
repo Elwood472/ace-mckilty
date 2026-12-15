@@ -4,6 +4,20 @@ import ApplicationServices
 @_silgen_name("_AXUIElementGetWindow")
 private func copyWindowID(_ element: AXUIElement, _ identifier: UnsafeMutablePointer<CGWindowID>) -> AXError
 
+private struct FrontProcess {
+    var high: UInt32 = 0
+    var low: UInt32 = 0
+}
+
+@_silgen_name("GetProcessForPID")
+private func copyProcess(for pid: pid_t, _ process: inout FrontProcess) -> OSStatus
+
+@_silgen_name("_SLPSSetFrontProcessWithOptions")
+private func setFrontProcess(_ process: inout FrontProcess, _ windowID: UInt32, _ mode: UInt32) -> Int32
+
+@_silgen_name("SLPSPostEventRecordTo")
+private func postFrontEvent(_ process: inout FrontProcess, _ bytes: UnsafeMutablePointer<UInt8>) -> Int32
+
 struct RawWindow {
     var pid: pid_t
     var bundleID: String?
@@ -230,48 +244,117 @@ enum AccessibilityClient {
         return identifier
     }
 
-    /// Raises this window and activates the app. Chrome treats activation as
-    /// "focus whichever window was key," so a click on the right dock was
-    /// bringing the center window forward. The focused window is set again
-    /// after activation.
+    /// Raises this window and makes its app key. Yielding is only a request,
+    /// and macOS drops it while the settings host is the active app, so the
+    /// click never moved focus. The window id is the one on this dock's screen.
     static func raise(_ element: AXUIElement, in pid: pid_t) {
         let application = AXUIElementCreateApplication(pid)
+        let windowID = windowID(of: element) ?? 0
+        handedOffPID = pid
+        handedOffWindow = windowID
+        handoffUntil = Date().addingTimeInterval(0.45)
+        releaseActivation(for: pid)
+        makeAppKey(pid: pid, windowID: windowID)
         focus(element, of: application)
-        handOffActivation(to: pid)
-        for delay in [0.0, 0.12] {
+        NSRunningApplication(processIdentifier: pid)?.unhide()
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+        for delay in [0.05, 0.12] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard Date() < handoffUntil else { return }
+                releaseActivation(for: pid)
+                makeAppKey(pid: pid, windowID: windowID)
                 focus(element, of: application)
-                if NSApp.isActive {
-                    handOffActivation(to: pid)
-                }
             }
         }
     }
 
     static func focus(pid: pid_t) {
         let application = AXUIElementCreateApplication(pid)
+        releaseActivation(for: pid)
         setBool(application, kAXFrontmostAttribute, true)
-        handOffActivation(to: pid)
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
     }
 
-    /// McDock is accessory until Settings is shown, and Settings makes it the
-    /// active app. A later dock click then cannot take focus unless this app
-    /// yields. The window that was focused above stays the one on this screen.
-    static func handOffActivation(to pid: pid_t) {
-        guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
+    /// The dock item already knows the on-screen window id. Use it when the
+    /// Accessibility element cannot be matched, so the click still makes that
+    /// window's app key.
+    static func focus(pid: pid_t, windowID: CGWindowID) {
         handedOffPID = pid
-        NSApp.yieldActivation(to: running)
-        running.activate(options: [])
+        handedOffWindow = windowID
+        handoffUntil = Date().addingTimeInterval(0.45)
+        releaseActivation(for: pid)
+        makeAppKey(pid: pid, windowID: windowID)
+        let application = AXUIElementCreateApplication(pid)
+        setBool(application, kAXFrontmostAttribute, true)
+        NSRunningApplication(processIdentifier: pid)?.unhide()
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+        for delay in [0.05, 0.12] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard Date() < handoffUntil else { return }
+                releaseActivation(for: pid)
+                makeAppKey(pid: pid, windowID: windowID)
+            }
+        }
+    }
+
+    static var shouldRestoreHandoff: Bool {
+        handedOffWindow != 0 && Date() < handoffUntil
+    }
+
+    static func endHandoff() {
+        handoffUntil = .distantPast
     }
 
     static func reapplyHandoff() {
-        guard !reapplying, let handedOffPID, !SettingsSession.shared.isOpen else { return }
+        guard !reapplying, shouldRestoreHandoff, let handedOffPID else { return }
         reapplying = true
-        handOffActivation(to: handedOffPID)
+        makeAppKey(pid: handedOffPID, windowID: handedOffWindow)
         reapplying = false
     }
 
+    /// McDock stays accessory except while Settings is open. Either way it has
+    /// to stop being the key app before the clicked window can become key.
+    private static func releaseActivation(for pid: pid_t) {
+        if !SettingsSession.shared.isOpen, NSApp.activationPolicy() != .accessory {
+            NSApp.setActivationPolicy(.accessory)
+        }
+        guard NSApp.isActive else { return }
+        if let running = NSRunningApplication(processIdentifier: pid) {
+            NSApp.yieldActivation(to: running)
+        }
+        NSApp.deactivate()
+    }
+
+    /// Makes this process key with this window, which is what a Dock click does.
+    /// `kCPSUserGenerated` (0x200) marks the change as the user's click.
+    private static func makeAppKey(pid: pid_t, windowID: CGWindowID) {
+        guard windowID != 0 else { return }
+        var process = FrontProcess()
+        guard copyProcess(for: pid, &process) == 0 else { return }
+        _ = setFrontProcess(&process, windowID, 0x200)
+        for kind: UInt8 in [0x01, 0x02] {
+            var bytes = [UInt8](repeating: 0, count: 0xF8)
+            bytes[0x04] = 0xF8
+            bytes[0x08] = kind
+            bytes[0x3A] = 0x10
+            for index in 0..<0x10 {
+                bytes[0x20 + index] = 0xFF
+            }
+            withUnsafeBytes(of: windowID) { raw in
+                for (offset, byte) in raw.enumerated() {
+                    bytes[0x3C + offset] = byte
+                }
+            }
+            bytes.withUnsafeMutableBufferPointer { pointer in
+                guard let base = pointer.baseAddress else { return }
+                _ = postFrontEvent(&process, base)
+            }
+        }
+    }
+
     private static var handedOffPID: pid_t?
+    private static var handedOffWindow: CGWindowID = 0
+    private static var handoffUntil = Date.distantPast
     private static var reapplying = false
 
     private static func focus(_ element: AXUIElement, of application: AXUIElement) {

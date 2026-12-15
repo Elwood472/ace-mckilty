@@ -43,13 +43,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        guard !SettingsSession.shared.isOpen else { return }
-        guard NSApp.activationPolicy() != .accessory else { return }
-        let type = NSApp.currentEvent?.type
-        if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+        guard NSEvent.pressedMouseButtons == 0 else { return }
+        if AccessibilityClient.shouldRestoreHandoff {
+            NSApp.deactivate()
+            AccessibilityClient.reapplyHandoff()
             return
         }
-        NSApp.setActivationPolicy(.accessory)
+        guard !SettingsSession.shared.isOpen else { return }
+        if NSApp.activationPolicy() != .accessory {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -1,4 +1,5 @@
 import AppKit
+import ObjectiveC
 import SwiftUI
 
 struct MenuContent: View {
@@ -119,23 +120,35 @@ private struct SettingsHostHider: NSViewRepresentable {
         window.alphaValue = 0
         window.hidesOnDeactivate = true
         window.setFrame(NSRect(x: -20000, y: -20000, width: 1, height: 1), display: false)
+        NonKeyHost.apply(to: window)
         if !SettingsSession.shared.isOpen {
             window.orderOut(nil)
         }
-        guard !SettingsHostHider.watching else { return }
-        SettingsHostHider.watching = true
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification,
-            object: window,
-            queue: .main
-        ) { _ in
-            guard !SettingsSession.shared.isOpen else { return }
-            window.orderOut(nil)
-            AccessibilityClient.reapplyHandoff()
+    }
+}
+
+/// The hidden settings window was becoming key, so McDock stayed the active
+/// app and a dock click never moved focus. It only has to host `openSettings`.
+private enum NonKeyHost {
+    static func apply(to window: NSWindow) {
+        let name = "McDockNonKeyHostWindow"
+        let subclass: AnyClass
+        if let existing = NSClassFromString(name) {
+            subclass = existing
+        } else {
+            guard let pair = objc_allocateClassPair(object_getClass(window), name, 0) else { return }
+            let refuses: @convention(block) (AnyObject) -> Bool = { _ in false }
+            let implementation = imp_implementationWithBlock(refuses)
+            class_addMethod(pair, NSSelectorFromString("canBecomeKeyWindow"), implementation, "c@:")
+            class_addMethod(pair, NSSelectorFromString("canBecomeMainWindow"), implementation, "c@:")
+            objc_registerClassPair(pair)
+            subclass = pair
+        }
+        object_setClass(window, subclass)
+        if window.isKeyWindow {
+            window.resignKey()
         }
     }
-
-    private static var watching = false
 }
 
 private func settingsSceneWindow() -> NSWindow? {
@@ -154,6 +167,7 @@ final class SettingsSession {
 
     func prepareToOpen() {
         isOpen = true
+        AccessibilityClient.endHandoff()
         NSApp.setActivationPolicy(.regular)
     }
 

@@ -488,7 +488,13 @@ final class DockModel: ObservableObject {
             among: AccessibilityClient.windows(for: pid),
             displays: displays
         )
-        guard !matches.isEmpty else { return }
+        if matches.isEmpty {
+            for window in wanted {
+                guard let number = window.windowNumber else { continue }
+                AccessibilityClient.focus(pid: pid, windowID: number)
+            }
+            return
+        }
         for window in matches {
             if window.minimized {
                 AccessibilityClient.setMinimized(window.element, false)
