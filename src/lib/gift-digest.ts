@@ -330,8 +330,9 @@ async function markSent(userId: string, dateKey: string): Promise<void> {
 
 /**
  * Fire-and-forget entry point for page loads. Digests are due after each
- * subscriber's local send_hour; without an external cron they only go out
- * when someone hits the app. Safe to call on every authenticated page.
+ * subscriber's local send_hour. The hourly GitHub Action is the clock;
+ * a signed-in visit can still release one that is already due. Safe to call
+ * on every authenticated page.
  */
 export function kickDueGiftDigests(): void {
   void runDueGiftDigests().catch((err) => {
@@ -344,8 +345,9 @@ export function kickDueGiftDigests(): void {
  * last_sent_on so each subscriber gets at most one send per local day.
  *
  * Timing: a digest is eligible once local time is at/after `send_hour` and
- * `last_sent_on` is not today. Something must invoke this (page load or
- * POST /api/cron/gift-digest) — there is no in-process wall clock.
+ * `last_sent_on` is not today. The hourly GitHub Action POSTs
+ * /api/cron/gift-digest. A signed-in page load can also invoke this.
+ * There is no in-process wall clock on the host.
  */
 export async function runDueGiftDigests(
   now: Date = new Date(),

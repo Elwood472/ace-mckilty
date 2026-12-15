@@ -299,11 +299,9 @@ export function DigestPrefsForm({
         adds anytime. Quiet days send nothing.
       </p>
       <p style={{ fontSize: 13, color: "#444", margin: "0 0 8px" }}>
-        <b>Send hour</b> is the earliest local time. The email actually goes out
-        the first time someone opens this site after that hour, or when the
-        scheduled hourly cron hits{" "}
-        <code style={{ fontSize: 12 }}>/api/cron/gift-digest</code>. Without the
-        cron, a quiet morning until 11am means the mail waits until then.
+        <b>Send hour</b> is the earliest local time. The hourly wake sends the
+        email after that hour, without anyone opening the site. A signed-in
+        visit can still send one that is already due. Quiet days send nothing.
       </p>
       <label className="label" htmlFor="digest-tz">
         Time zone
