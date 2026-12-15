@@ -293,10 +293,10 @@ enum AccessibilityClient {
         }
     }
 
-    /// Makes the clicked app active. Empty options are ignored when McDock is
-    /// not frontmost, which is why the click never activated the app.
-    /// `activateAllWindows` is not set, and a visible app is not unhidden:
-    /// either of those orders every window forward.
+    /// Makes the clicked app active. `activateIgnoringOtherApps` has no effect
+    /// on macOS 14, so the click activates McDock, yields, and activates that
+    /// app from this click. A visible app is not unhidden, and
+    /// `activateAllWindows` is not set: either would order every window forward.
     private static func activateOnce(_ pid: pid_t) {
         guard !activating else { return }
         guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
@@ -304,13 +304,13 @@ enum AccessibilityClient {
         if running.isHidden {
             running.unhide()
         }
+        if !NSApp.isActive {
+            NSApp.activate()
+        }
         if NSApp.isActive {
             NSApp.yieldActivation(to: running)
         }
-        let options: NSApplication.ActivationOptions = [.activateIgnoringOtherApps]
-        if !running.activate(from: NSRunningApplication.current, options: options) {
-            running.activate(options: options)
-        }
+        _ = running.activate(from: NSRunningApplication.current, options: [])
         activating = false
     }
 
