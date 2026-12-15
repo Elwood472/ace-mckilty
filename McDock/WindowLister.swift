@@ -230,9 +230,9 @@ enum AccessibilityClient {
         return identifier
     }
 
-    /// Raises this one window. Activating Chrome orders every one of its
-    /// windows forward, so this raises only the element for the clicked icon
-    /// and does not activate the app again afterward.
+    /// Raises this one window and makes its app key. Unhiding or activating
+    /// again orders every Chrome window forward, so those calls happen at most
+    /// once, and the follow-up only raises this element.
     static func raise(_ element: AXUIElement, in pid: pid_t) {
         raiseOne(element, pid: pid)
     }
@@ -283,6 +283,11 @@ enum AccessibilityClient {
             NSApp.deactivate()
         }
         raiseOnly(element, of: application)
+        setBool(application, kAXFrontmostAttribute, true)
+        // One activation, with no unhide. Empty options do not mean
+        // "every window." A second activation is what ordered the other
+        // screens' windows forward and put the first window back on top.
+        NSRunningApplication(processIdentifier: pid)?.activate(options: [])
         for delay in [0.0, 0.12] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard generation == focusGeneration else { return }
@@ -292,8 +297,7 @@ enum AccessibilityClient {
     }
 
     /// Raises this element and makes it the focused window. Does not unhide
-    /// the app and does not activate it, which is what ordered every Chrome
-    /// window forward on every screen.
+    /// the app and does not activate it.
     private static func raiseOnly(_ element: AXUIElement, of application: AXUIElement) {
         AXUIElementSetAttributeValue(application, kAXFocusedWindowAttribute as CFString, element)
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
