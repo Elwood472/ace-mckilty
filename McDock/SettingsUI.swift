@@ -5,8 +5,12 @@ struct MenuContent: View {
     @ObservedObject private var model = DockModel.shared
 
     var body: some View {
-        SettingsLink {
-            Text("Settings…")
+        Button("Settings…") {
+            // MenuBarExtra turns SettingsLink into showSettingsWindow:, which
+            // only logs "Please use SettingsLink" and does not open the scene.
+            // A live SwiftUI window calls openSettings after the app can be key.
+            NSApp.setActivationPolicy(.regular)
+            NotificationCenter.default.post(name: .mcdockOpenSettings, object: nil)
         }
         Button("Permissions…") { model.showSetup() }
         Divider()
@@ -61,26 +65,86 @@ struct SettingsView: View {
         }
         .padding(20)
         .frame(width: 540)
-        .background(SettingsWindowFront())
     }
 }
 
-/// The Settings scene is what `SettingsLink` opens. An accessory menu-bar app
-/// does not order that window forward on its own.
-private struct SettingsWindowFront: NSViewRepresentable {
+extension Notification.Name {
+    static let mcdockOpenSettings = Notification.Name("McDockOpenSettings")
+}
+
+/// Lives in a real Window scene so `openSettings` has a SwiftUI view to run in.
+/// MenuBarExtra does not provide that, which is why SettingsLink never opened.
+struct SettingsHost: View {
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .background(SettingsHostHider())
+            .onReceive(NotificationCenter.default.publisher(for: .mcdockOpenSettings)) { _ in
+                let open = openSettings
+                NSApp.setActivationPolicy(.regular)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    NSApp.activate()
+                    open()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        guard let window = settingsSceneWindow() else {
+                            NSApp.setActivationPolicy(.accessory)
+                            return
+                        }
+                        window.hidesOnDeactivate = false
+                        window.collectionBehavior.insert(.moveToActiveSpace)
+                        window.makeKeyAndOrderFront(nil)
+                        window.orderFrontRegardless()
+                        SettingsSession.shared.watch(window)
+                    }
+                }
+            }
+    }
+}
+
+private struct SettingsHostHider: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)
         DispatchQueue.main.async {
             guard let window = view.window else { return }
-            window.hidesOnDeactivate = false
-            window.collectionBehavior.insert(.moveToActiveSpace)
-            NSApp.activate()
-            window.makeKeyAndOrderFront(nil)
+            window.isExcludedFromWindowsMenu = true
+            window.ignoresMouseEvents = true
+            window.alphaValue = 0
+            window.setFrame(NSRect(x: -20000, y: -20000, width: 1, height: 1), display: false)
+            window.orderOut(nil)
         }
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+private func settingsSceneWindow() -> NSWindow? {
+    NSApp.windows.first { window in
+        if window.identifier?.rawValue == "settings-host" { return false }
+        if window.alphaValue == 0 { return false }
+        if window.identifier?.rawValue == "com.apple.SwiftUI.Settings" { return true }
+        return window.title.localizedCaseInsensitiveContains("settings")
+    }
+}
+
+private final class SettingsSession {
+    static let shared = SettingsSession()
+    private var closeObserver: NSObjectProtocol?
+
+    func watch(_ window: NSWindow) {
+        if let closeObserver {
+            NotificationCenter.default.removeObserver(closeObserver)
+        }
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { _ in
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
 }
 
 struct SetupView: View {
