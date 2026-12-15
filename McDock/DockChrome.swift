@@ -54,12 +54,12 @@ final class DockPanelController {
     }
 }
 
-/// The dock has to be able to become key. A nonactivating panel never makes
-/// McDock the front app, and macOS then ignores the request to focus the
-/// clicked window. The click yields that key status immediately.
+/// The click must not leave McDock active. A nonactivating panel can take the
+/// mouse click without becoming the front app. `canBecomeKey` stays true so
+/// AppKit does not trap when it asks.
 private final class DockPanel: NSPanel {
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
+    override var canBecomeMain: Bool { false }
 }
 
 private final class ScreenDock {
@@ -73,7 +73,7 @@ private final class ScreenDock {
         self.displayID = displayID
         panel = DockPanel(
             contentRect: NSRect(x: 0, y: 0, width: 120, height: 64),
-            styleMask: [.borderless],
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )

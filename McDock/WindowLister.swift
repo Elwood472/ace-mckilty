@@ -265,6 +265,9 @@ enum AccessibilityClient {
         guard !activating, !reapplying, shouldRestoreHandoff, let handedOffElement, let handedOffPID else { return }
         reapplying = true
         raiseOnly(handedOffElement, of: AXUIElementCreateApplication(handedOffPID))
+        if NSApp.isActive {
+            activateOnce(handedOffPID)
+        }
         reapplying = false
     }
 
@@ -290,34 +293,25 @@ enum AccessibilityClient {
         }
     }
 
-    /// One user-initiated activation, with no unhide. Unhiding orders every
-    /// window of the app forward. Resigning the settings host here drops
-    /// McDock's activation, and macOS then ignores the request to focus the
-    /// clicked window.
+    /// Makes the clicked app active. Empty options are ignored when McDock is
+    /// not frontmost, which is why the click never activated the app.
+    /// `activateAllWindows` is not set, and a visible app is not unhidden:
+    /// either of those orders every window forward.
     private static func activateOnce(_ pid: pid_t) {
         guard !activating else { return }
         guard let running = NSRunningApplication(processIdentifier: pid), !running.isTerminated else { return }
         activating = true
-        let returnToAccessory = NSApp.activationPolicy() == .accessory && !SettingsSession.shared.isOpen
-        if !NSApp.isActive {
-            if returnToAccessory {
-                NSApp.setActivationPolicy(.regular)
-            }
-            NSApp.activate()
+        if running.isHidden {
+            running.unhide()
         }
         if NSApp.isActive {
             NSApp.yieldActivation(to: running)
         }
-        _ = running.activate(from: NSRunningApplication.current, options: [])
-        running.activate(options: NSApplication.ActivationOptions())
-        activating = false
-        guard returnToAccessory else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            guard !SettingsSession.shared.isOpen, !activating else { return }
-            if NSApp.activationPolicy() != .accessory {
-                NSApp.setActivationPolicy(.accessory)
-            }
+        let options: NSApplication.ActivationOptions = [.activateIgnoringOtherApps]
+        if !running.activate(from: NSRunningApplication.current, options: options) {
+            running.activate(options: options)
         }
+        activating = false
     }
 
     /// Raises this element and makes it the focused window. Does not unhide
