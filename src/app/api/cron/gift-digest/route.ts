@@ -39,15 +39,6 @@ function bearerMatches(expected: string, provided: string): boolean {
  * Signed-in page loads also run due digests.
  */
 export async function POST(request: Request) {
-  if (
-    !(await checkRateLimit("gift-digest-cron", {
-      maxHits: 30,
-      windowMs: 60 * 60 * 1000,
-    }))
-  ) {
-    return NextResponse.json({ ok: false, error: "limited" }, { status: 429 });
-  }
-
   const auth = request.headers.get("authorization")?.trim() ?? "";
   const token = auth.toLowerCase().startsWith("bearer ")
     ? auth.slice(7).trim()
@@ -58,6 +49,17 @@ export async function POST(request: Request) {
   const oidcOk = !secretOk && (await verifyGiftDigestGithubOidc(token));
   if (!secretOk && !oidcOk) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
+
+  // Count only calls that already proved who they are, so strangers cannot
+  // use up the hourly allowance before the real wake arrives.
+  if (
+    !(await checkRateLimit("gift-digest-cron", {
+      maxHits: 30,
+      windowMs: 60 * 60 * 1000,
+    }))
+  ) {
+    return NextResponse.json({ ok: false, error: "limited" }, { status: 429 });
   }
 
   try {
