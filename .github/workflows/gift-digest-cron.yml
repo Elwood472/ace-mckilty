@@ -1,16 +1,22 @@
-# Hourly wake-up for gift-add digests. The app decides whether each
-# subscriber is past their local send hour and not yet emailed today.
+# Wake-up for gift-add digests. The app decides whether each subscriber
+# is past their local send hour and not yet emailed today.
 #
 # Auth is a GitHub Actions OIDC token for this repo and this workflow file.
-# No DIGEST_CRON_SECRET is required. GitHub may start the schedule late;
-# a signed-in visit can still release a digest that is already due.
+# No DIGEST_CRON_SECRET is required.
+#
+# GitHub runs this only from the default branch. It often delays or drops
+# jobs scheduled in the first minutes of the hour, so this file uses three
+# off-peak minutes. A dropped start can still leave a gap. A signed-in visit
+# can release a digest that is already due.
 
 name: Gift digest cron
 
 on:
   schedule:
-    # :07 past every hour UTC — covers every subscriber send hour / timezone.
-    - cron: "7 * * * *"
+    # UTC. Avoid :00–:10, when GitHub drops many scheduled jobs.
+    - cron: "17 * * * *"
+    - cron: "37 * * * *"
+    - cron: "52 * * * *"
   workflow_dispatch:
 
 permissions:
